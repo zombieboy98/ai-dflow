@@ -4,7 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./save": "./src/save.ts"
+    "./save": "./src/save.ts",
+    "./agents": "./src/agents.ts",
+    "./intake": "./src/intake.ts",
+    "./change-request": "./src/change-request.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

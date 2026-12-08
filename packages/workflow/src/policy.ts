@@ -40,20 +40,34 @@ export function decideAgentStart(
   return aiReady ? "AI Ready" : "Needs AI Ready";
 }
 
-type ChangedPath = Readonly<{ path: string; oldMode: string; newMode: string }>;
+export type ChangedPath = Readonly<{
+  path: string;
+  oldMode: string;
+  newMode: string;
+}>;
 
 const writableDirectories = /^game\/(?:src|assets)\//;
 const regularModes = new Set(["000000", "100644", "100755"]);
 const protectedSegments =
   /(?:^|\/)(?:\.[^/]+|node_modules|package\.json|[^/]*lock\.(?:json|yaml|yml)|(?:pnpm-workspace|tsconfig(?:\.[^/]+)?|(?:vite|eslint|vercel)\.config)\.[^/]+)(?:\/|$)/i;
 
+export function isAgentWritablePath(path: string): boolean {
+  return (
+    writableDirectories.test(path) &&
+    !protectedSegments.test(path) &&
+    !path.includes("\\") &&
+    !path.includes("\0") &&
+    path
+      .split("/")
+      .every((segment) => segment && segment !== "." && segment !== "..")
+  );
+}
+
 export function rejectedAgentPaths(changes: readonly ChangedPath[]): string[] {
   return changes
     .filter(
       ({ path, oldMode, newMode }) =>
-        !writableDirectories.test(path) ||
-        protectedSegments.test(path) ||
-        path.includes("\\") ||
+        !isAgentWritablePath(path) ||
         !regularModes.has(oldMode) ||
         !regularModes.has(newMode),
     )
@@ -65,7 +79,7 @@ export function requiresEngineerReview(paths: readonly string[]): boolean {
     (path) =>
       path !== "README.md" &&
       !path.startsWith("docs/") &&
-      (!writableDirectories.test(path) || protectedSegments.test(path)),
+      !isAgentWritablePath(path),
   );
 }
 

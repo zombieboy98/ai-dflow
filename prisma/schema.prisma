@@ -1,0 +1,90 @@
+datasource db {
+  provider = "postgresql"
+  schemas  = ["delivery"]
+}
+
+model Task {
+  id                String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  githubRepository  String          @map("github_repository")
+  githubIssueNumber Int             @map("github_issue_number")
+  githubPrNumber    Int?            @map("github_pr_number")
+  stage             String          @default("Triage")
+  headSha           String?         @map("head_sha")
+  mergeSha          String?         @map("merge_sha")
+  deploymentUrl     String?         @map("deployment_url")
+  releaseTag        String?         @map("release_tag")
+  buildNumber       String?         @map("build_number")
+  blockedReason     String?         @map("blocked_reason")
+  activeSlot        Int?            @unique(map: "one_active_delivery_task") @default(1) @map("active_slot")
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  finishedAt        DateTime?       @map("finished_at") @db.Timestamptz(6)
+  changeRequest     ChangeRequest?
+  qaRuns            QaRun[]
+  workflowEvents    WorkflowEvent[]
+
+  @@unique([githubRepository, githubIssueNumber], map: "tasks_github_repository_github_issue_number_key")
+  @@unique([githubRepository, githubPrNumber], map: "tasks_github_repository_github_pr_number_key")
+  @@map("tasks")
+  @@schema("delivery")
+}
+
+model ChangeRequest {
+  taskId             String    @id @map("task_id") @db.Uuid
+  task               Task      @relation(fields: [taskId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  title              String
+  proposal           String
+  acceptanceCriteria String    @map("acceptance_criteria")
+  analysisSummary    String    @map("analysis_summary")
+  context            Json?
+  readiness          String    @default("needs-triage")
+  engineerApprovedAt DateTime? @map("engineer_approved_at") @db.Timestamptz(6)
+  agentScope         Json?     @map("agent_scope")
+  submittedAt        DateTime  @map("submitted_at") @db.Timestamptz(6)
+  analyzedAt         DateTime  @map("analyzed_at") @db.Timestamptz(6)
+  acceptedAt         DateTime  @map("accepted_at") @db.Timestamptz(6)
+
+  @@index([acceptedAt(sort: Desc), taskId], map: "change_requests_recent")
+  @@map("change_requests")
+  @@schema("delivery")
+}
+
+model QaRun {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  taskId         String   @map("task_id") @db.Uuid
+  task           Task     @relation(fields: [taskId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  headSha        String   @map("head_sha")
+  runNumber      Int      @map("run_number")
+  outcome        String
+  browser        String?
+  viewportWidth  Int?     @map("viewport_width")
+  viewportHeight Int?     @map("viewport_height")
+  reproduction   String?
+  expectedResult String?  @map("expected_result")
+  actualResult   String?  @map("actual_result")
+  reportUrl      String   @map("report_url")
+  screenshotUrl  String?  @map("screenshot_url")
+  traceUrl       String?  @map("trace_url")
+  recordedAt     DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+
+  @@unique([taskId, runNumber], map: "qa_runs_task_id_run_number_key")
+  @@map("qa_runs")
+  @@schema("delivery")
+}
+
+model WorkflowEvent {
+  id             BigInt   @id @default(autoincrement())
+  taskId         String   @map("task_id") @db.Uuid
+  task           Task     @relation(fields: [taskId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  kind           String
+  actor          String
+  summary        String
+  headSha        String?  @map("head_sha")
+  evidenceUrl    String?  @map("evidence_url")
+  sourceEventKey String?  @map("source_event_key")
+  occurredAt     DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  @@unique([taskId, sourceEventKey], map: "workflow_events_task_id_source_event_key_key")
+  @@index([taskId, occurredAt, id], map: "workflow_events_timeline")
+  @@map("workflow_events")
+  @@schema("delivery")
+}

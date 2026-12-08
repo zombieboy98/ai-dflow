@@ -1,0 +1,135 @@
+import { changeRequestKinds, type ChangeRequestKind } from "./intake.ts";
+
+export const readinessLabels = {
+  "needs-triage": "Needs Triage",
+  "needs-engineer-approval": "Needs Engineer Approval",
+  "needs-ai-ready": "Needs AI Ready",
+  "ai-ready": "AI Ready",
+} as const;
+
+export type RequestReadiness = keyof typeof readinessLabels;
+
+export type ChangeRequestContext = Readonly<{
+  version: 1;
+  repository: string;
+  issue: number;
+  title: string;
+  proposal: string;
+  kind: Exclude<ChangeRequestKind, "unsure">;
+  criteria: readonly string[];
+}>;
+
+export type AgentScope = Readonly<{
+  summary: string;
+  criteria: readonly string[];
+  writableFiles: readonly string[];
+}>;
+
+export function requiresEngineerApproval(
+  kind: ChangeRequestContext["kind"],
+): boolean {
+  return kind !== "scoped-game-change";
+}
+
+export type TrackedChangeRequest = Readonly<{
+  taskId: string;
+  status: RequestReadiness;
+  request: ChangeRequestContext;
+  scope: AgentScope | null;
+  engineerApproved: boolean;
+}>;
+
+export function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value))
+    : null;
+}
+
+function nonempty(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+function stringList(value: unknown): string[] | null {
+  return Array.isArray(value) && value.length > 0 && value.every(nonempty)
+    ? value.map((item) => item.trim())
+    : null;
+}
+
+export function parseChangeContext(
+  value: unknown,
+): ChangeRequestContext | null {
+  const data = asRecord(value);
+  if (!data) return null;
+  const { version, repository, issue, title, proposal, kind } = data;
+  const criteria = stringList(data["criteria"]);
+  if (
+    version !== 1 ||
+    typeof repository !== "string" ||
+    !/^[\w.-]+\/[\w.-]+$/.test(repository) ||
+    typeof issue !== "number" ||
+    !Number.isSafeInteger(issue) ||
+    issue < 1 ||
+    !nonempty(title) ||
+    !nonempty(proposal) ||
+    !criteria ||
+    typeof kind !== "string" ||
+    kind === "unsure" ||
+    !Object.hasOwn(changeRequestKinds, kind)
+  )
+    return null;
+  return {
+    version,
+    repository,
+    issue,
+    title: title.trim(),
+    proposal: proposal.trim(),
+    kind: kind as ChangeRequestContext["kind"],
+    criteria,
+  };
+}
+
+export function parseAgentScope(value: unknown): AgentScope | null {
+  const data = asRecord(value);
+  if (!data) return null;
+  const { summary } = data;
+  const criteria = stringList(data["criteria"]);
+  const writableFiles = stringList(data["writableFiles"]);
+  if (
+    !nonempty(summary) ||
+    !criteria ||
+    !writableFiles ||
+    new Set(writableFiles).size !== writableFiles.length
+  )
+    return null;
+  return { summary: summary.trim(), criteria, writableFiles };
+}
+
+export function parseTrackedChangeRequest(
+  value: unknown,
+): TrackedChangeRequest | null {
+  const data = asRecord(value);
+  if (!data) return null;
+  const { taskId, status, engineerApproved } = data;
+  const request = parseChangeContext(data["request"]);
+  const scope = parseAgentScope(data["scope"]);
+  if (
+    typeof taskId !== "string" ||
+    !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(taskId) ||
+    typeof status !== "string" ||
+    !Object.hasOwn(readinessLabels, status) ||
+    typeof engineerApproved !== "boolean" ||
+    !request ||
+    (status === "ai-ready" ? !scope : data["scope"] !== null) ||
+    ((status === "needs-ai-ready" || status === "ai-ready") &&
+      requiresEngineerApproval(request.kind) &&
+      !engineerApproved)
+  )
+    return null;
+  return {
+    taskId,
+    status: status as RequestReadiness,
+    request,
+    scope,
+    engineerApproved,
+  };
+}
