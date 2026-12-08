@@ -20,7 +20,7 @@ Use the arrow keys, WASD, or on-screen controls to move. Pick up the parcel, the
 
 **Suggest a change** opens a chat about Pocket Courier. It asks for missing details, then shows the story and acceptance criteria for review. Use **Modify in chat** to revise the draft. To save approved tasks, apply the Supabase setup below and set `GITHUB_REPOSITORY_URL` and `DATABASE_URL` using [the dashboard environment example](dashboard/.env.example).
 
-Set `OPENAI_API_KEY` in the dashboard's server environment to enable AI intake using `gpt-5.4-mini`. For a different HTTPS endpoint that accepts this model ID and supports Responses API structured output, set `INTAKE_RESPONSES_URL` and its optional `INTAKE_API_KEY`. Local development uses the rules adapter when neither OpenAI credentials nor a custom endpoint are set.
+Set `OPEN_ROUTER_KEY` in the dashboard's server environment to use OpenRouter for AI intake with `openai/gpt-5.4-mini`. With only `OPENAI_API_KEY` set, the dashboard calls OpenAI directly. `INTAKE_RESPONSES_URL` overrides the endpoint. For a custom HTTPS Responses provider other than OpenAI or OpenRouter, use its optional `INTAKE_API_KEY`. Local development uses the rules adapter when no model key or endpoint is set.
 
 ## Checks
 
@@ -35,7 +35,7 @@ pnpm demo:undo
 
 `pnpm demo:undo` runs the Developer, Reviewer, and QA roles with local fixtures. It builds two temporary candidates and runs the same Playwright regression against each. Look under `test-results/undo/` for both reports and the first attempt's failure evidence. [Role limits and skills](docs/workflow.md#agent-roles-and-enforced-limits)
 
-With `OPENAI_API_KEY` set in the shell, run `pnpm demo:undo --models` to use GPT-6.1 Sol for the repair, GPT-6.1 Terra for review, and GPT-5.4 mini for QA planning. The demo starts from the same seeded bug and runs the same Playwright regression in both modes.
+With `OPEN_ROUTER_KEY` or `OPENAI_API_KEY` set in the shell, run `pnpm demo:undo --models` to use GPT-6.1 Sol for the repair, GPT-6.1 Terra for review, and GPT-5.4 mini for QA planning. OpenRouter takes priority when both keys are set. The demo starts from the same seeded bug and runs the same Playwright regression in both modes.
 
 ## Repository layout
 
@@ -70,7 +70,7 @@ The dashboard signs conversation and draft tokens with the server-only `CHANGE_R
 1. In GitHub, enable Issues and Actions. In **Settings → Secrets and variables → Actions → Variables**, create `ENGINEER_LOGINS` with the GitHub usernames authorized to approve protected changes. Use a comma-separated list.
 2. In **Settings → Rules → Rulesets**, require pull requests and the `policy/change-scope` and `lint, types, tests and builds` checks on `main`. GitHub needs an initial run before a check can be selected. Select GitHub Actions as the expected source where GitHub offers it. Enable stale review dismissal for rules requiring reviews. Organization-owned forks can also require an engineer team review for protected paths. [GitHub ruleset options](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)
 3. Import the same repo into two Vercel projects with root directories `dashboard` and `game`. In the dashboard project's **Settings → Environment Variables**, set `GAME_ORIGIN` to the game project's HTTPS origin and set `GITHUB_REPOSITORY_URL` to the fork. Give the game project its own origin.
-4. Run `pnpm db:push`, then apply the [intake SQL](supabase/migrations/20261208000000_change_request_rate_limit.sql), [history setup](supabase/setup/delivery_history.sql), and [intake availability setup](supabase/setup/intake_availability.sql). In the dashboard Vercel project's **Environment Variables**, set the server-only `DATABASE_URL` and `OPENAI_API_KEY`. Keep `DIRECT_URL` in the Prisma CLI environment. The shared PostgreSQL lock blocks intake while a task is active and allows one new conversation per minute per public IP. Local development without Supabase uses an in-process analysis slot and a shared cooldown.
+4. Run `pnpm db:push`, then apply the [intake SQL](supabase/migrations/20261208000000_change_request_rate_limit.sql), [history setup](supabase/setup/delivery_history.sql), and [intake availability setup](supabase/setup/intake_availability.sql). In the dashboard Vercel project's **Environment Variables**, set the server-only `DATABASE_URL` and either `OPEN_ROUTER_KEY` or `OPENAI_API_KEY`. Keep `DIRECT_URL` in the Prisma CLI environment. The shared PostgreSQL lock blocks intake while a task is active and allows one new conversation per minute per public IP. Local development without Supabase uses an in-process analysis slot and a shared cooldown.
 5. The future live workflow will use separate publisher and reviewer GitHub Apps and Vercel deployment events. Store GitHub App credentials in the trusted runner's secret settings. Configure Vercel account webhooks under **Team Settings → Webhooks** when the plan supports them.
 
 See [workflow rules](docs/workflow.md) for the engineer approval path and the patch check that the future publisher will call before pushing.

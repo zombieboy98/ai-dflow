@@ -7,6 +7,7 @@ import {
   nextAfterQa,
 } from "@ai-dflow/workflow/delivery";
 import { createResponsesDeliveryAdapter } from "./responses-delivery.ts";
+import { configuredResponsesProvider } from "./responses-provider.ts";
 import { runAgent, type AgentAdapter } from "./runner.ts";
 
 const head = "a".repeat(40);
@@ -45,16 +46,26 @@ const fail: QaEvidence = {
 
 void test("live adapter selects role models and sends only role evidence", async () => {
   const responses = {
-    "gpt-6.1-sol": {
+    "openai/gpt-6.1-sol": {
       edits: [
         { path: "game/src/engine.ts", content: "export const undo = true;" },
       ],
     },
-    "gpt-6.1-terra": { verdict: "approve", findings: [] },
-    "gpt-5.4-mini": { testPlan: ["Undo the pickup"] },
+    "openai/gpt-6.1-terra": { verdict: "approve", findings: [] },
+    "openai/gpt-5.4-mini": { testPlan: ["Undo the pickup"] },
   } as const;
   const models: unknown[] = [];
-  const adapter = createResponsesDeliveryAdapter("fake", (_url, request) => {
+  const provider = configuredResponsesProvider({
+    OPEN_ROUTER_KEY: "fake-router",
+    OPENAI_API_KEY: "fake-openai",
+  });
+  const adapter = createResponsesDeliveryAdapter(provider, (url, request) => {
+    assert.ok(url instanceof URL);
+    assert.equal(url.href, "https://openrouter.ai/api/v1/responses");
+    assert.equal(
+      new Headers(request?.headers).get("Authorization"),
+      "Bearer fake-router",
+    );
     assert.ok(typeof request?.body === "string");
     const body = JSON.parse(request.body) as Record<string, unknown>;
     assert.equal(body["tools"], undefined);
@@ -64,9 +75,9 @@ void test("live adapter selects role models and sends only role evidence", async
     const payload = JSON.parse(body["input"]) as { evidence: object };
     assert.deepEqual(
       Object.keys(payload.evidence),
-      model === "gpt-6.1-sol"
+      model === "openai/gpt-6.1-sol"
         ? ["files"]
-        : model === "gpt-6.1-terra"
+        : model === "openai/gpt-6.1-terra"
           ? ["diff"]
           : ["observation"],
     );
@@ -90,7 +101,11 @@ void test("live adapter selects role models and sends only role evidence", async
     readCandidateDiff: () => "diff",
   });
   await runAgent("qa", input, adapter, { observeCandidate: () => pass });
-  assert.deepEqual(models, ["gpt-6.1-sol", "gpt-6.1-terra", "gpt-5.4-mini"]);
+  assert.deepEqual(models, [
+    "openai/gpt-6.1-sol",
+    "openai/gpt-6.1-terra",
+    "openai/gpt-5.4-mini",
+  ]);
 });
 
 void test("developer replies exactly and opens no tools when a request is outside its context", async () => {

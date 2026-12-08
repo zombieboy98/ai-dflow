@@ -18,7 +18,12 @@ export default defineConfig({
   webServer: {
     command: "pnpm dev",
     url: "http://127.0.0.1:3000",
-    env: { DATABASE_URL: "", OPENAI_API_KEY: "", INTAKE_RESPONSES_URL: "" },
+    env: {
+      DATABASE_URL: "",
+      OPEN_ROUTER_KEY: "",
+      OPENAI_API_KEY: "",
+      INTAKE_RESPONSES_URL: "",
+    },
     reuseExistingServer: false,
   },
   projects: [

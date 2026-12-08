@@ -141,10 +141,16 @@ test("clarifies a request, reviews it, and returns to chat for a revision", asyn
     { action: "revise", message: revision, draftToken: "initial-draft" },
   ]);
 
+  const boardRefresh = page.waitForRequest(
+    (request) =>
+      new URL(request.url()).pathname === "/" &&
+      request.headers()["rsc"] === "1",
+  );
   await review.getByRole("button", { name: "Approve task" }).click();
   await expect(page.getByRole("dialog", { name: "Task saved" })).toContainText(
     "Your task is ready for the Dev Agent.",
   );
+  await boardRefresh;
   expect(requests.at(-1)).toEqual({
     action: "confirm",
     draftToken: "revised-draft",

@@ -1,5 +1,7 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+
 import {
   ACTIVE_CHANGE_REPLY,
   changeChatMessageLimit,
@@ -49,6 +51,7 @@ const greeting: ChatEntry = {
 };
 
 export function SuggestChange() {
+  const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -175,6 +178,7 @@ export function SuggestChange() {
           setDraft(null);
           setReviewing(false);
           setApproval("approved");
+          router.refresh();
         } else if (reply.status === "expired") {
           reset();
           assistantReply(reply.message);

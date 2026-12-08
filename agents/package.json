@@ -6,7 +6,8 @@
   "exports": {
     "./intake": "./src/intake.ts",
     "./responses-intake": "./src/responses-intake.ts",
-    "./responses-delivery": "./src/responses-delivery.ts"
+    "./responses-delivery": "./src/responses-delivery.ts",
+    "./responses-provider": "./src/responses-provider.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

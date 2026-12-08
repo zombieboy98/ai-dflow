@@ -34,6 +34,12 @@ export interface IntakeAgent {
   analyze(input: IntakeAgentInput): Promise<IntakeAgentDecision>;
 }
 
+export class IntakeQuotaError extends Error {
+  constructor() {
+    super("The intake model provider has exhausted its API quota");
+  }
+}
+
 type IntakeResult =
   | false
   | Readonly<{ conversation: IntakeConversation }>

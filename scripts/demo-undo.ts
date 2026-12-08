@@ -23,6 +23,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createResponsesDeliveryAdapter } from "../agents/src/responses-delivery.ts";
+import { configuredResponsesProvider } from "../agents/src/responses-provider.ts";
 import { runAgent, type AgentAdapter } from "../agents/src/runner.ts";
 import {
   firstUndoCandidate,
@@ -35,7 +36,7 @@ import {
 import { readChanges } from "./git-changes.ts";
 
 const modelAdapter = process.argv.includes("--models")
-  ? createResponsesDeliveryAdapter(process.env["OPENAI_API_KEY"] ?? "")
+  ? createResponsesDeliveryAdapter(configuredResponsesProvider(process.env))
   : null;
 const root = resolve(import.meta.dirname, "..");
 const reports = join(root, "test-results", "undo");

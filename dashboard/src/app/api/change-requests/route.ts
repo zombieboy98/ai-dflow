@@ -1,4 +1,4 @@
-import { analyzeIntake } from "@ai-dflow/agents/intake";
+import { analyzeIntake, IntakeQuotaError } from "@ai-dflow/agents/intake";
 import {
   asRecord,
   type ChatChangeRequest,
@@ -239,6 +239,16 @@ export async function POST(request: Request) {
       await claim.release();
     }
   } catch (error) {
+    if (error instanceof IntakeQuotaError) {
+      return respond(
+        {
+          status: "error",
+          message:
+            "AI intake is unavailable. The maintainer needs to check the model provider’s credits or spending limit.",
+        },
+        503,
+      );
+    }
     if (
       error instanceof DeliveryDatabaseError &&
       (error.code === "23505" || error.code === "55P03")

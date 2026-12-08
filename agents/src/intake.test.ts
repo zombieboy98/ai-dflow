@@ -3,10 +3,39 @@ import { test } from "node:test";
 import { DECLINED_CHANGE_REPLY } from "@ai-dflow/contracts/intake";
 import {
   analyzeIntake,
+  IntakeQuotaError,
   type IntakeAgent,
   type IntakeAgentInput,
 } from "./intake.ts";
 import { createResponsesIntakeAgent } from "./responses-intake.ts";
+
+void test("credit exhaustion is distinct from a temporary provider rate limit", async () => {
+  const config = {
+    endpoint: new URL("https://intake.example/v1/responses"),
+    model: "test-model",
+  };
+  const provider = (code: string) =>
+    createResponsesIntakeAgent(config, () =>
+      Promise.resolve(Response.json({ error: { code } }, { status: 429 })),
+    );
+  await assert.rejects(
+    provider("credit_balance_exhausted").analyze(input),
+    IntakeQuotaError,
+  );
+  const router = createResponsesIntakeAgent(
+    { ...config, endpoint: new URL("https://openrouter.ai/api/v1/responses") },
+    () =>
+      Promise.resolve(Response.json({ error: { code: 402 } }, { status: 402 })),
+  );
+  await assert.rejects(router.analyze(input), IntakeQuotaError);
+  await assert.rejects(
+    provider("rate_limit_exceeded").analyze(input),
+    (error: unknown) =>
+      error instanceof Error &&
+      !(error instanceof IntakeQuotaError) &&
+      error.message === "The intake model is unavailable",
+  );
+});
 
 const proposal = {
   kind: "scoped-game-change",

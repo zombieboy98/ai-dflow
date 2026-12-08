@@ -1,4 +1,8 @@
 import Link from "next/link";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { listTaskBoardEntries } from "../services/task-board-service";
+import { demoTasks } from "./demo-data";
 import { GameFrame } from "./game-frame";
 import { SuggestChange } from "./suggest-change";
 import { TaskBoard } from "./task-board";
@@ -45,8 +49,24 @@ export default function Home() {
           </div>
           <GameFrame gameOrigin={gameOrigin} />
         </section>
-        <TaskBoard />
+        <Suspense fallback={<TaskBoard tasks={[]} mode="loading" />}>
+          <TaskBoardSection />
+        </Suspense>
       </div>
     </main>
+  );
+}
+
+async function TaskBoardSection() {
+  await connection();
+  if (
+    !process.env["DATABASE_URL"] &&
+    process.env["NODE_ENV"] !== "production"
+  ) {
+    return <TaskBoard tasks={demoTasks} mode="demo" />;
+  }
+  const tasks = await listTaskBoardEntries().catch(() => null);
+  return (
+    <TaskBoard tasks={tasks ?? []} mode={tasks ? "live" : "unavailable"} />
   );
 }

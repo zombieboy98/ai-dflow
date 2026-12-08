@@ -4,7 +4,12 @@ import {
   changeRequestLimits,
   parseChangeRequest,
 } from "@ai-dflow/contracts/intake";
-import type { IntakeAgent, IntakeAgentDecision } from "./intake.ts";
+import {
+  IntakeQuotaError,
+  type IntakeAgent,
+  type IntakeAgentDecision,
+} from "./intake.ts";
+import { openRouterResponsesEndpoint } from "./responses-provider.ts";
 
 const questions = {
   change:
@@ -151,7 +156,25 @@ export function createResponsesIntakeAgent(
         cache: "no-store",
         signal: AbortSignal.timeout(12_000),
       });
-      if (!response.ok) throw new Error("The intake model is unavailable");
+      if (!response.ok) {
+        if (response.status === 429 || response.status === 402) {
+          const body: unknown = await response.json().catch(() => null);
+          const error = asRecord(asRecord(body)?.["error"]);
+          if (
+            (response.status === 402 &&
+              config.endpoint.origin ===
+                new URL(openRouterResponsesEndpoint).origin &&
+              asRecord(error?.["metadata"])?.["reason"] !==
+                "in_flight_budget_exhausted") ||
+            error?.["code"] === "credit_balance_exhausted" ||
+            error?.["code"] === "insufficient_quota" ||
+            error?.["type"] === "insufficient_quota"
+          ) {
+            throw new IntakeQuotaError();
+          }
+        }
+        throw new Error("The intake model is unavailable");
+      }
       return readDecision(await response.json());
     },
   };
