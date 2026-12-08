@@ -95,6 +95,24 @@ test("clarifies a request, reviews it, and returns to chat for a revision", asyn
   const criterion = "Undo restores the move count.";
   const revision = `Add a criterion: ${criterion}`;
   const requests: unknown[] = [];
+  let confirmed = false;
+  await page.route("**/api/tasks", (route) =>
+    route.fulfill({
+      json: {
+        mode: "live",
+        tasks: confirmed
+          ? [
+              {
+                id: "test-task",
+                title: draft.title,
+                stage: "Todo",
+                readiness: "AI Ready",
+              },
+            ]
+          : [],
+      },
+    }),
+  );
   await page.setViewportSize({ width: viewport?.width ?? 390, height: 550 });
   await page.route("**/api/change-requests", (route) => {
     if (route.request().method() === "GET")
@@ -102,6 +120,7 @@ test("clarifies a request, reviews it, and returns to chat for a revision", asyn
     const body = route.request().postDataJSON() as Record<string, unknown>;
     requests.push(body);
     if (body["action"] === "confirm") {
+      confirmed = true;
       return route.fulfill({
         json: { status: "saved", taskId: "test-task", readiness: "ai-ready" },
       });
@@ -157,15 +176,19 @@ test("clarifies a request, reviews it, and returns to chat for a revision", asyn
   ]);
 
   const boardRefresh = page.waitForRequest(
-    (request) =>
-      new URL(request.url()).pathname === "/" &&
-      request.headers()["rsc"] === "1",
+    (request) => new URL(request.url()).pathname === "/api/tasks",
   );
   await review.getByRole("button", { name: "Approve task" }).click();
-  await expect(page.getByRole("dialog", { name: "Task saved" })).toContainText(
-    "Your task is ready for the Dev Agent.",
-  );
+  const saved = page.getByRole("dialog", { name: "Task saved" });
+  await expect(saved).toContainText("Your task is ready for the Dev Agent.");
   await boardRefresh;
+  await saved.getByRole("button", { name: "Close" }).click();
+  const board = page.getByRole("region", { name: "Taskboard" });
+  await expect(
+    board
+      .locator('[data-stage="Todo"]')
+      .getByRole("button", { name: draft.title }),
+  ).toBeVisible();
   expect(requests.at(-1)).toEqual({
     action: "confirm",
     draftToken: "revised-draft",

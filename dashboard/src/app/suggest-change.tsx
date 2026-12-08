@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import {
   deliveryStatus,
   projectDeliveryFlow,
@@ -42,8 +41,9 @@ const greeting: ChatEntry = {
   text: "What would you like to change in Pocket Courier? Tell me what should happen or describe a bug you found.",
 };
 
-export function SuggestChange() {
-  const router = useRouter();
+export function SuggestChange({
+  onTaskBoardChange,
+}: Readonly<{ onTaskBoardChange: () => void }>) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -114,9 +114,9 @@ export function SuggestChange() {
     }
     const board = nextProgress ? JSON.stringify(nextProgress) : next;
     if (previousBoard.current !== null && previousBoard.current !== board)
-      router.refresh();
+      onTaskBoardChange();
     previousBoard.current = board;
-  }, [router]);
+  }, [onTaskBoardChange]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void refreshAvailability(), 0);
@@ -210,7 +210,7 @@ export function SuggestChange() {
           setDraft(null);
           setReviewing(false);
           setApproval("approved");
-          router.refresh();
+          onTaskBoardChange();
         } else if (reply.status === "expired") {
           reset();
           assistantReply(reply.message);
