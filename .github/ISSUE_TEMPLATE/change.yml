@@ -1,0 +1,31 @@
+name: Suggest a change
+description: Propose a Pocket Courier improvement or report a bug.
+title: "[Game] "
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of change
+      options:
+        - Small game change or bug fix
+        - New dependency
+        - Major game refactor
+        - Architecture change
+        - Save-format change
+        - Unsure
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What should change?
+      description: Include the level and move sequence if you are reporting a bug.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: How can we tell it works?
+      description: Describe what a player should be able to see or do.
+    validations:
+      required: true

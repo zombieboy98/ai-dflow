@@ -1,0 +1,33 @@
+{
+  "name": "ai-dflow",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @ai-dflow/dashboard --filter @ai-dflow/game run dev",
+    "build": "pnpm -r --if-present run build",
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit && pnpm -r run typecheck",
+    "test": "node --test packages/workflow/src/policy.test.ts qa/unit/game-engine.test.ts",
+    "test:e2e": "playwright test",
+    "check:agent-patch": "node scripts/check-agent-patch.ts",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@next/eslint-plugin-next": "16.5.1",
+    "@playwright/test": "1.65.2",
+    "@types/node": "24.19.4",
+    "eslint": "10.15.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "prettier": "3.10.2",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.75.0"
+  }
+}

@@ -1,0 +1,199 @@
+:root {
+  font:
+    15px/1.45 system-ui,
+    sans-serif;
+  color-scheme: light;
+  --background: #faf8f1;
+  --ink: #2e2638;
+  --muted: #62546e;
+  --line: #d9cfe1;
+  --tile: #eee7f2;
+  --wall: #d5c8df;
+  --accent: #633d91;
+  --parcel: #9a4e0b;
+  --delivery: #256c59;
+  background: var(--background);
+  color: var(--ink);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #231c2a;
+  --ink: #f8efff;
+  --muted: #dbc9e7;
+  --line: #64516f;
+  --tile: #3a2b46;
+  --wall: #5b496a;
+  --accent: #d7b5ff;
+  --parcel: #ffc681;
+  --delivery: #83d9bd;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 550px;
+  margin: auto;
+  padding: 22px;
+}
+
+h1,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: 1.7rem;
+  line-height: 1.15;
+  letter-spacing: -0.045em;
+}
+
+header p {
+  margin-top: 8px;
+  color: var(--muted);
+}
+
+button {
+  color: inherit;
+  background: var(--background);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font: inherit;
+  font-weight: 600;
+  min-width: 44px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--tile);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.levels,
+.actions {
+  display: flex;
+  gap: 7px;
+}
+
+.levels {
+  margin: 16px 0 12px;
+}
+
+.play-area {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 155px;
+  gap: 16px;
+  align-items: center;
+}
+
+.board {
+  display: grid;
+  gap: 4px;
+}
+
+.tile {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: 6px;
+  background: var(--tile);
+  font-size: 1.45rem;
+  line-height: 1;
+}
+
+.wall {
+  background: var(--wall);
+}
+
+.destination {
+  color: var(--delivery);
+}
+
+.parcel {
+  color: var(--parcel);
+}
+
+.courier {
+  color: var(--accent);
+}
+
+.status {
+  font-weight: 650;
+  min-height: 3em;
+}
+
+.pad {
+  display: grid;
+  grid-template: repeat(2, 44px) / repeat(3, 44px);
+  gap: 4px;
+  margin: 10px 0;
+}
+
+.pad button {
+  font-size: 1.15rem;
+}
+
+.up {
+  grid-column: 2;
+}
+
+.left {
+  grid-area: 2 / 1;
+}
+
+.down {
+  grid-area: 2 / 2;
+}
+
+.right {
+  grid-area: 2 / 3;
+}
+
+.actions button {
+  padding: 0 8px;
+  font-size: 0.82rem;
+}
+
+@media (max-width: 385px) {
+  main {
+    padding: 16px;
+  }
+
+  .play-area {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  aside {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    align-items: center;
+  }
+
+  .status {
+    width: 100%;
+    min-height: 0;
+  }
+
+  .pad {
+    margin: 0;
+  }
+}

@@ -1,0 +1,283 @@
+:root {
+  color-scheme: light;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+  color: #262033;
+  background: #f1edf5;
+  --ink: #262033;
+  --muted: #645970;
+  --accent: #573682;
+  --line: #ddd4e5;
+  --paper: #fffdfd;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+button {
+  font: inherit;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.shell {
+  width: min(1170px, 100% - 48px);
+  margin: 0 auto;
+  padding: clamp(24px, 6vh, 70px) 0 52px;
+}
+
+.intro {
+  margin-bottom: 32px;
+}
+
+.intro h1 {
+  font-size: clamp(2.3rem, 6vw, 4.6rem);
+  line-height: 1.05;
+  letter-spacing: -0.07em;
+  font-weight: 730;
+}
+
+.intro p {
+  color: var(--muted);
+  margin-top: 12px;
+  max-width: 54ch;
+  font-size: 1.05rem;
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.panel {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  overflow: hidden;
+}
+
+.game-toolbar,
+.board-header {
+  min-height: 89px;
+  padding: 16px 20px;
+}
+
+.game-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.release-label,
+.suggestion small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.game-toolbar strong {
+  display: block;
+}
+
+.suggestion small {
+  margin-top: 4px;
+}
+
+.button {
+  border: 1px solid #cabada;
+  border-radius: 8px;
+  color: var(--accent);
+  background: #f1e8fc;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 39px;
+  padding: 5px 12px;
+  font-weight: 650;
+  font-size: 0.87rem;
+  text-decoration: none;
+}
+
+.button:disabled {
+  cursor: default;
+  background: #f5f0f9;
+}
+
+.game-frame {
+  border: 0;
+  display: block;
+  width: 100%;
+  height: 452px;
+  background: #faf8f1;
+}
+
+.board-header h2,
+.dialog-header h2 {
+  line-height: 1.2;
+  font-size: 1.35rem;
+  letter-spacing: -0.04em;
+}
+
+.board-header p,
+.dialog-status {
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.stages {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.stage {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  min-height: 43px;
+  gap: 10px;
+  align-items: start;
+  padding: 8px 20px;
+  font-size: 0.89rem;
+}
+
+.stage + .stage {
+  border-top: 1px solid #ece7ef;
+}
+
+.stage-name {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding: 4px 0;
+  color: var(--muted);
+}
+
+.stage-name::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #b0a4bb;
+}
+
+.stage[data-stage="Released"] .stage-name::before {
+  background: #33745d;
+}
+
+.stage[data-stage="Blocked"] .stage-name::before {
+  background: #9a552f;
+}
+
+.task {
+  background: #f5effb;
+  color: var(--ink);
+  border: 1px solid #e5d9ef;
+  border-radius: 7px;
+  text-align: left;
+  padding: 7px 10px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.task:hover {
+  background: #eee2f8;
+}
+
+.task small {
+  display: block;
+  color: #824423;
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+dialog {
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  width: min(550px, 100% - 32px);
+  max-height: 88vh;
+  padding: 22px 24px;
+}
+
+dialog::backdrop {
+  background: #21172a80;
+}
+
+.dialog-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+}
+
+.dialog-status {
+  margin-bottom: 18px;
+}
+
+dialog h3 {
+  font-size: 1rem;
+}
+
+.criteria,
+.history {
+  padding-left: 21px;
+  margin: 7px 0 17px;
+}
+
+.history li + li {
+  margin-top: 8px;
+}
+
+.history p {
+  color: var(--muted);
+}
+
+@media (max-width: 790px) {
+  .shell {
+    width: min(550px, 100% - 32px);
+  }
+
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 420px) {
+  .game-frame {
+    height: 555px;
+  }
+
+  .stage {
+    padding-inline: 12px;
+    grid-template-columns: 82px minmax(0, 1fr);
+  }
+}
