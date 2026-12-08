@@ -11,6 +11,7 @@ import {
   handleChangeRequest,
   isOutsideChangeChat,
   reviseChangeRequest,
+  reviseCourierColor,
 } from "@ai-dflow/workflow/intake";
 
 export type IntakeConversation = Readonly<{
@@ -87,7 +88,11 @@ export async function analyzeIntake(
 ): Promise<IntakeResult> {
   if (isOutsideChangeChat(input.message)) return false;
 
-  const reply = await agent.analyze(input);
+  const colorRevision =
+    input.draft && reviseCourierColor(input.draft, input.message);
+  const reply = colorRevision
+    ? { outcome: "draft" as const, request: colorRevision }
+    : await agent.analyze(input);
   if (reply.outcome === "unauthorized") return false;
 
   const draftKind = input.draft?.kind;

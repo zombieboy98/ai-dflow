@@ -347,10 +347,114 @@ export function continueChangeRequest(
       };
 }
 
+const color =
+  /(?:light blue|dark blue|hot pink|light pink|dark green|light green|rebeccapurple|turquoise|magenta|fuchsia|purple|yellow|orange|silver|white|black|green|brown|violet|indigo|cyan|aqua|teal|lime|navy|pink|blue|gray|grey|gold|red|#[\da-f]{6}|#[\da-f]{3})/
+    .source;
+const colorWords = new RegExp("(?<![\\w#-])" + color + "(?![\\w-])", "gi");
+const targetColor = new RegExp("\\bto\\s+(" + color + ")(?![\\w-])", "gi");
+const colorRevision = new RegExp(
+  /^(?:please\s+)?(?:(?:make|change|set)\s+(?:it|(?:the\s+)?(?:colou?r of the courier|courier(?:['’]s)?(?:\s+(?:colou?r|marker|dot|circle|token|icon|sprite))?))\s+|(?:change\s+)?(?=from\s+))/
+    .source +
+    "(?:from\\s+(" +
+    color +
+    ")\\s+to\\s+|to\\s+)?(" +
+    color +
+    ")[.!]?$",
+  "i",
+);
+const courierReference = /\bcourier\b/i;
+const otherColorTarget =
+  /\b(?:drop[- ]?offs?|parcels?|walls?|backgrounds?|dashboards?|taskboards?)\b/i;
+const sentences = /(?<=[.!?;])\s+|\n/;
+
+export function reviseCourierColor(
+  request: ChangeRequest,
+  message: string,
+): ChangeRequest | null {
+  const edit = colorRevision.exec(message.trim());
+  const replacement = edit?.[2]?.toLowerCase();
+  if (!replacement || request.kind !== "scoped-game-change") return null;
+
+  const targetColors = [...request.proposal.matchAll(targetColor)].map(
+    (match) => match[1],
+  );
+  const proposalColors = new Set(
+    (targetColors.length
+      ? targetColors
+      : [...request.proposal.matchAll(colorWords)].map(([name]) => name)
+    ).map((name) => name?.toLowerCase()),
+  );
+  const [previous] = proposalColors;
+  if (
+    proposalColors.size !== 1 ||
+    !previous ||
+    (edit?.[1] && edit[1].toLowerCase() !== previous)
+  )
+    return null;
+
+  const refersToPrevious = (value: string) =>
+    [...value.matchAll(colorWords)].some(
+      ([name]) => name?.toLowerCase() === previous,
+    );
+
+  if (
+    !request.proposal
+      .split(sentences)
+      .some(
+        (clause) =>
+          courierReference.test(clause.replace(/\bpocket courier\b/gi, "")) &&
+          refersToPrevious(clause),
+      )
+  )
+    return null;
+
+  const fields = [
+    request.title,
+    request.proposal,
+    request.acceptance,
+    request.benefit ?? "",
+  ];
+  if (
+    fields.some((field) =>
+      field
+        .split(sentences)
+        .some(
+          (clause) => refersToPrevious(clause) && otherColorTarget.test(clause),
+        ),
+    )
+  )
+    return null;
+
+  const replace = (field: string) =>
+    field.replace(colorWords, (name) => {
+      if (name.toLowerCase() !== previous) return name;
+      return /^[A-Z]/.test(name)
+        ? replacement.charAt(0).toUpperCase() + replacement.slice(1)
+        : replacement;
+    });
+  return parseChangeRequest({
+    ...request,
+    title: replace(request.title),
+    proposal: replace(request.proposal),
+    acceptance: refersToPrevious(request.acceptance)
+      ? replace(request.acceptance)
+      : request.acceptance +
+        "\nThe courier appears " +
+        replacement +
+        " during gameplay.",
+    ...(request.benefit === undefined
+      ? {}
+      : { benefit: replace(request.benefit) }),
+  });
+}
+
 export function reviseChangeRequest(
   request: ChangeRequest,
   message: string,
 ): ChangeRequest | null {
+  const appearance = reviseCourierColor(request, message);
+  if (appearance) return appearance;
+
   const edit =
     /^(?:(?:please|can you)\s+)?(?:change|update|replace|set)\s+(?:the\s+)?(title|proposal|benefit|acceptance criteria)\s*(?::|\bwith\b|\bto\b)\s*(\S[\s\S]*)$/i.exec(
       message.trim(),

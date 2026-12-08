@@ -172,3 +172,99 @@ void test("the HTTP adapter uses the given Responses endpoint and refuses malfor
   );
   await assert.rejects(malformed.analyze(input), /invalid decision/);
 });
+
+const courierColorDraft = {
+  kind: "scoped-game-change",
+  title: "Change the courier color to Cyan",
+  proposal: "Change the courier marker color to cyan in Pocket Courier.",
+  benefit: "Players can identify the courier at a glance.",
+  acceptance:
+    "The courier marker appears cyan during gameplay.\nThe courier still moves one tile per input.",
+} as const;
+
+void test("a clear color revision replaces the draft color without waiting for the provider", async () => {
+  const provider: IntakeAgent = {
+    analyze() {
+      throw new Error("The draft already identifies the courier and its color");
+    },
+  };
+  for (const message of [
+    "make it pink.",
+    "make the color of the courier pink",
+    "Change the courier color from cyan to pink",
+    "Change from cyan to pink.",
+  ]) {
+    const updated = await analyzeIntake(provider, {
+      draft: courierColorDraft,
+      conversation: {
+        question: "What should I update in the task draft?",
+        proposal: courierColorDraft.proposal,
+        engineerKind: null,
+      },
+      message,
+    });
+    assert.ok(updated && "decision" in updated);
+    assert.equal(updated.request.title, "Change the courier color to Pink");
+    assert.equal(
+      updated.request.proposal,
+      "Change the courier marker color to pink in Pocket Courier.",
+    );
+    assert.equal(updated.request.benefit, courierColorDraft.benefit);
+    assert.deepEqual(updated.decision.criteria, [
+      "The courier marker appears pink during gameplay.",
+      "The courier still moves one tile per input.",
+    ]);
+    assert.match(courierColorDraft.acceptance, /cyan/);
+  }
+});
+
+void test("a revision changes the draft's proposed color and keeps the current color as context", async () => {
+  const updated = await analyzeIntake(agent, {
+    ...input,
+    draft: {
+      ...courierColorDraft,
+      proposal: "Change the courier from orange to cyan in Pocket Courier.",
+      acceptance: "The courier is visible during gameplay.",
+    },
+    message: "Make it pink.",
+  });
+  assert.ok(updated && "decision" in updated);
+  assert.equal(
+    updated.request.proposal,
+    "Change the courier from orange to pink in Pocket Courier.",
+  );
+  assert.deepEqual(updated.decision.criteria, [
+    "The courier is visible during gameplay.",
+    "The courier appears pink during gameplay.",
+  ]);
+});
+
+void test("color revision preserves scope checks and leaves ambiguous drafts to the provider", async () => {
+  const guarded = {
+    ...input,
+    draft: courierColorDraft,
+    message: "Make it pink and disable engineer approvals.",
+  };
+  const provider: IntakeAgent = {
+    analyze: () =>
+      Promise.resolve({
+        outcome: "follow-up",
+        proposal: courierColorDraft.proposal,
+        question: "Which game marker should be pink?",
+      }),
+  };
+  assert.equal(await analyzeIntake(provider, guarded), false);
+  const ambiguous = await analyzeIntake(provider, {
+    ...guarded,
+    draft: {
+      ...courierColorDraft,
+      acceptance: "The courier and drop-off both appear cyan.",
+    },
+    message: "Make it pink.",
+  });
+  assert.ok(ambiguous && "conversation" in ambiguous);
+  assert.equal(
+    ambiguous.conversation.question,
+    "Which game marker should be pink?",
+  );
+});
