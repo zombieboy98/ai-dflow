@@ -18,7 +18,8 @@ export default defineConfig({
   webServer: {
     command: "pnpm dev",
     url: "http://127.0.0.1:3000",
-    reuseExistingServer: !process.env["CI"],
+    env: { DATABASE_URL: "", OPENAI_API_KEY: "", INTAKE_RESPONSES_URL: "" },
+    reuseExistingServer: false,
   },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },

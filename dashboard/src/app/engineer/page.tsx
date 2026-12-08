@@ -2,14 +2,19 @@ import {
   parseTrackedChangeRequest,
   readinessLabels,
 } from "@ai-dflow/contracts/change-request";
+import { ACTIVE_CHANGE_REPLY } from "@ai-dflow/contracts/intake";
 import Link from "next/link";
-import { deliveryRpc } from "../../lib/delivery-db";
+import {
+  getActiveChangeRequest,
+  hasActiveTask,
+} from "../../services/change-request-service";
 import { isEngineer } from "../../lib/engineer-session";
 import { EngineerForm } from "./action-form";
 import {
   approveEngineerChange,
   importIssue,
   markChangeAiReady,
+  reactivateBlockedTask,
   signInEngineer,
   signOutEngineer,
 } from "./actions";
@@ -18,8 +23,12 @@ export const metadata = { title: "Engineer | AI Delivery Flow" };
 
 async function activeRequest() {
   try {
-    const result = await deliveryRpc("get_active_change_request");
-    if (result === null) return { status: "empty" } as const;
+    const result = await getActiveChangeRequest();
+    if (result === null) {
+      const occupied = await hasActiveTask();
+      if (typeof occupied === "boolean")
+        return { status: occupied ? "occupied" : "empty" } as const;
+    }
     const request = parseTrackedChangeRequest(result);
     if (request) return { status: "found", request } as const;
   } catch {
@@ -63,13 +72,32 @@ export default async function EngineerPage() {
             </div>
             {active?.status === "unavailable" ? (
               <p role="status">The workflow database is unavailable.</p>
+            ) : active?.status === "occupied" ? (
+              <p role="status">{ACTIVE_CHANGE_REPLY}</p>
             ) : active?.status === "empty" ? (
-              <EngineerForm action={importIssue} label="Import GitHub issue">
-                <label>
-                  Issue number
-                  <input type="number" name="issue" min={1} step={1} required />
-                </label>
-              </EngineerForm>
+              <>
+                <EngineerForm action={importIssue} label="Import GitHub issue">
+                  <label>
+                    Issue number
+                    <input
+                      type="number"
+                      name="issue"
+                      min={1}
+                      step={1}
+                      required
+                    />
+                  </label>
+                </EngineerForm>
+                <EngineerForm
+                  action={reactivateBlockedTask}
+                  label="Reactivate blocked task"
+                >
+                  <label>
+                    Blocked task ID
+                    <input type="text" name="taskId" required />
+                  </label>
+                </EngineerForm>
+              </>
             ) : active?.status === "found" ? (
               <RequestApproval record={active.request} />
             ) : null}
@@ -90,6 +118,9 @@ function RequestApproval({
     <article className="engineer-request">
       <span className="release-label">{readinessLabels[status]}</span>
       <h3>{request.title}</h3>
+      <p>
+        Task ID <code>{taskId}</code>
+      </p>
       {request.version !== 1 ? (
         <p>
           As a {request.story.asA}, I want {request.story.iWant}, so that{" "}

@@ -18,7 +18,7 @@ This version includes a playable three-level puzzle, a local taskboard with samp
 
 Use the arrow keys, WASD, or on-screen controls to move. Pick up the parcel, then reach the green drop-off within the move limit. The dashboard saves unlocked levels, best scores, and the theme in your browser.
 
-**Suggest a change** opens a chat about Pocket Courier. It asks for missing details, then shows the story and acceptance criteria for review. Use **Modify in chat** to revise the draft. To save approved tasks, apply the Supabase setup below and set `GITHUB_REPOSITORY_URL`, `SUPABASE_URL`, and `SUPABASE_SECRET_KEY` using [the dashboard environment example](dashboard/.env.example).
+**Suggest a change** opens a chat about Pocket Courier. It asks for missing details, then shows the story and acceptance criteria for review. Use **Modify in chat** to revise the draft. To save approved tasks, apply the Supabase setup below and set `GITHUB_REPOSITORY_URL` and `DATABASE_URL` using [the dashboard environment example](dashboard/.env.example).
 
 Set `OPENAI_API_KEY` in the dashboard's server environment to enable AI intake using `gpt-5.4-mini`. For a different HTTPS endpoint that accepts this model ID and supports Responses API structured output, set `INTAKE_RESPONSES_URL` and its optional `INTAKE_API_KEY`. Local development uses the rules adapter when neither OpenAI credentials nor a custom endpoint are set.
 
@@ -53,24 +53,24 @@ The game has zero third-party runtime dependencies. Its imports stay inside `gam
 
 ## Prototype the Supabase schema
 
-Copy [the root environment example](.env.example) to `.env`, or use the existing ignored `dashboard/.env`. Set `DATABASE_URL` to the Supabase transaction pooler for future Prisma Client queries. Set `DIRECT_URL` to the direct or session-pooler connection for Prisma CLI commands. Prisma loads the root file first and uses `dashboard/.env` for values missing there.
+Copy [the root environment example](.env.example) to `.env`, or use the existing ignored `dashboard/.env`. Set `DATABASE_URL` in the dashboard environment to the Supabase transaction pooler for server-side queries. Set `DIRECT_URL` to the direct or session-pooler connection for Prisma CLI commands. Prisma loads the root file first and uses `dashboard/.env` for values missing there.
 
 ```sh
 pnpm db:push
 ```
 
-Prisma syncs the workflow tables in the `delivery` schema without generating migrations. Before enabling the hosted workflow, apply the intake and history SQL in the order below. If your fork already has the history setup, run `pnpm db:push` and apply the updated `create or replace function public.create_delivery_task` definition from [the history setup](supabase/setup/delivery_history.sql).
+Prisma syncs the workflow tables in the `delivery` schema without generating migrations. Before enabling the hosted workflow, apply the intake and history SQL in the order below. If your fork already has the current history setup, apply the [intake availability setup](supabase/setup/intake_availability.sql) to add the shared status check and blocked task reactivation.
 
-For **Engineer sign-in**, set `ENGINEER_PASSWORD` in the dashboard's server environment. The app uses `ENGINEER_SESSION_SECRET` when supplied, or the Supabase secret key for hosted session signing. Apply the intake SQL, history setup, and [engineer login limiter](supabase/setup/engineer_auth.sql) before enabling hosted approvals. The engineer screen can import a previously confirmed GitHub issue, approve engineering changes, and mark an engineer-scoped request AI Ready.
+For **Engineer sign-in**, set `ENGINEER_PASSWORD` in the dashboard's server environment. The app uses `ENGINEER_SESSION_SECRET` when supplied, or derives the hosted signing key from `DATABASE_URL` and the engineer password. Apply the intake SQL, history setup, and [engineer login limiter](supabase/setup/engineer_auth.sql) before enabling hosted approvals. The engineer screen can import a previously confirmed GitHub issue, approve engineering changes, and mark an engineer-scoped request AI Ready.
 
-The dashboard signs conversation and draft tokens with the server-only `CHANGE_REQUEST_SIGNING_SECRET`, or falls back to `SUPABASE_SECRET_KEY`. Keep the signing secret consistent across dashboard instances. Local development without credentials uses a temporary signing key.
+The dashboard signs conversation and draft tokens with the server-only `CHANGE_REQUEST_SIGNING_SECRET`, or falls back to the server-only `DATABASE_URL`. Keep the signing secret consistent across dashboard instances. Local development without credentials uses a temporary signing key.
 
 ## Protect a hosted fork
 
 1. In GitHub, enable Issues and Actions. In **Settings → Secrets and variables → Actions → Variables**, create `ENGINEER_LOGINS` with the GitHub usernames authorized to approve protected changes. Use a comma-separated list.
 2. In **Settings → Rules → Rulesets**, require pull requests and the `policy/change-scope` and `lint, types, tests and builds` checks on `main`. GitHub needs an initial run before a check can be selected. Select GitHub Actions as the expected source where GitHub offers it. Enable stale review dismissal for rules requiring reviews. Organization-owned forks can also require an engineer team review for protected paths. [GitHub ruleset options](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)
 3. Import the same repo into two Vercel projects with root directories `dashboard` and `game`. In the dashboard project's **Settings → Environment Variables**, set `GAME_ORIGIN` to the game project's HTTPS origin and set `GITHUB_REPOSITORY_URL` to the fork. Give the game project its own origin.
-4. Apply the [intake SQL](supabase/migrations/20261208000000_change_request_rate_limit.sql), then the [history setup](supabase/setup/delivery_history.sql). In the dashboard Vercel project's **Environment Variables**, set `SUPABASE_URL` and the server-only `SUPABASE_SECRET_KEY`. Hosted intake uses the shared PostgreSQL lock and allows one new conversation per minute per public IP. Local dev uses one in-process intake slot and a shared cooldown.
+4. Run `pnpm db:push`, then apply the [intake SQL](supabase/migrations/20261208000000_change_request_rate_limit.sql), [history setup](supabase/setup/delivery_history.sql), and [intake availability setup](supabase/setup/intake_availability.sql). In the dashboard Vercel project's **Environment Variables**, set the server-only `DATABASE_URL` and `OPENAI_API_KEY`. Keep `DIRECT_URL` in the Prisma CLI environment. The shared PostgreSQL lock blocks intake while a task is active and allows one new conversation per minute per public IP. Local development without Supabase uses an in-process analysis slot and a shared cooldown.
 5. The future live workflow will use separate publisher and reviewer GitHub Apps and Vercel deployment events. Store GitHub App credentials in the trusted runner's secret settings. Configure Vercel account webhooks under **Team Settings → Webhooks** when the plan supports them.
 
 See [workflow rules](docs/workflow.md) for the engineer approval path and the patch check that the future publisher will call before pushing.

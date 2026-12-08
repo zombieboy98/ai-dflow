@@ -82,6 +82,8 @@ test("clarifies a request, reviews it, and returns to chat for a revision", asyn
   const requests: unknown[] = [];
   await page.setViewportSize({ width: viewport?.width ?? 390, height: 550 });
   await page.route("**/api/change-requests", (route) => {
+    if (route.request().method() === "GET")
+      return route.fulfill({ json: { active: false } });
     const body = route.request().postDataJSON() as Record<string, unknown>;
     requests.push(body);
     if (body["action"] === "confirm") {
@@ -147,6 +149,38 @@ test("clarifies a request, reviews it, and returns to chat for a revision", asyn
     action: "confirm",
     draftToken: "revised-draft",
   });
+});
+
+test("locks the request composer while another task is active", async ({
+  page,
+}) => {
+  let active = true;
+  await page.route("**/api/change-requests", (route) => {
+    expect(route.request().method()).toBe("GET");
+    return route.fulfill({ json: { active } });
+  });
+  await page.goto("/");
+  await expect(
+    page.getByRole("region", { name: "Delivery flow" }),
+  ).toContainText("A change is in progress");
+  const open = page.getByRole("button", { name: "Suggest a change" });
+  await open.click();
+  const dialog = page.getByRole("dialog", { name: "Suggest a change" });
+  await expect(dialog.getByRole("status")).toHaveText(
+    "A change is still in progress. We only process one task at a time.",
+  );
+  await expect(dialog.getByRole("textbox", { name: "Message" })).toBeDisabled();
+  await expect(
+    dialog.getByRole("button", { name: "Send", exact: true }),
+  ).toBeDisabled();
+
+  await dialog.getByRole("button", { name: "Close" }).click();
+  active = false;
+  await open.click();
+  await expect(dialog.getByRole("textbox", { name: "Message" })).toBeEnabled();
+  await expect(
+    dialog.getByRole("button", { name: "Send", exact: true }),
+  ).toBeEnabled();
 });
 
 test("shows the live intake steps, returns to waiting, and enforces the cooldown", async ({

@@ -1,10 +1,12 @@
 "use server";
 
-import { parseAgentScope } from "@ai-dflow/contracts/change-request";
+import { isTaskId, parseAgentScope } from "@ai-dflow/contracts/change-request";
+import { ACTIVE_CHANGE_REPLY } from "@ai-dflow/contracts/intake";
 import { isEligibleAgentScope } from "@ai-dflow/workflow/delivery";
 import { splitCriteria } from "@ai-dflow/workflow/intake";
 import { redirect } from "next/navigation";
-import { deliveryRpc, DeliveryDatabaseError } from "../../lib/delivery-db";
+import * as changeRequests from "../../services/change-request-service";
+import { DeliveryDatabaseError } from "../../services/postgres";
 import {
   closeEngineerSession,
   isEngineer,
@@ -48,19 +50,20 @@ export async function importIssue(
 
   try {
     const request = await readGitHubChangeRequest(issue);
-    const id = await deliveryRpc("create_delivery_task", {
-      p_context: request.context,
-      p_analysis_summary: request.summary,
-      p_submitted_at: request.submittedAt,
-      p_analyzed_at: new Date().toISOString(),
+    const id = await changeRequests.createTask({
+      context: request.context,
+      analysisSummary: request.summary,
+      submittedAt: request.submittedAt,
+      analyzedAt: new Date().toISOString(),
     });
     if (typeof id !== "string") return "The task could not be created.";
   } catch (error) {
     if (error instanceof ImportIssueError) return error.message;
-    if (error instanceof DeliveryDatabaseError && error.code === "23505")
-      return "Another task is already active.";
-    if (error instanceof DeliveryDatabaseError && error.code === "55P03")
-      return "A change request is being analyzed. Import this issue when the flow is waiting.";
+    if (
+      error instanceof DeliveryDatabaseError &&
+      (error.code === "23505" || error.code === "55P03")
+    )
+      return ACTIVE_CHANGE_REPLY;
     return "The issue could not be imported. Check the workflow database setup.";
   }
   redirect("/engineer");
@@ -68,10 +71,30 @@ export async function importIssue(
 
 function taskId(form: FormData): string | null {
   const id = form.get("taskId");
-  return typeof id === "string" &&
-    /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)
-    ? id
-    : null;
+  return isTaskId(id) ? id : null;
+}
+
+export async function reactivateBlockedTask(
+  _previous: string,
+  form: FormData,
+): Promise<string> {
+  if (!(await isEngineer()))
+    return "Sign in as an engineer to reactivate a task.";
+  const id = taskId(form);
+  if (!id) return "Enter the blocked task ID.";
+  try {
+    if ((await changeRequests.reactivateBlockedTask(id)) !== true) {
+      return "No eligible blocked task matches that ID.";
+    }
+  } catch (error) {
+    if (
+      error instanceof DeliveryDatabaseError &&
+      (error.code === "23505" || error.code === "55P03")
+    )
+      return ACTIVE_CHANGE_REPLY;
+    return "The task could not be reactivated.";
+  }
+  redirect("/engineer");
 }
 
 export async function approveEngineerChange(
@@ -84,9 +107,7 @@ export async function approveEngineerChange(
   if (!id) return "This task could not be identified.";
 
   try {
-    if (
-      (await deliveryRpc("approve_engineer_change", { p_task_id: id })) !== true
-    ) {
+    if ((await changeRequests.approveEngineerChange(id)) !== true) {
       return "This task is no longer waiting for engineer approval.";
     }
   } catch {
@@ -120,12 +141,7 @@ export async function markChangeAiReady(
   }
 
   try {
-    if (
-      (await deliveryRpc("mark_change_ai_ready", {
-        p_task_id: id,
-        p_scope: scope,
-      })) !== true
-    ) {
+    if ((await changeRequests.markAiReady(id, scope)) !== true) {
       return "This task is no longer waiting to be marked AI Ready.";
     }
   } catch {

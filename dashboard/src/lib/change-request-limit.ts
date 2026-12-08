@@ -1,5 +1,10 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
+import {
+  claimAnalysis,
+  hasActiveTask,
+  releaseAnalysis,
+} from "../services/change-request-service";
 
 const cooldownSeconds = 60;
 const localCooldowns = new Map<string, number>();
@@ -10,6 +15,23 @@ type Claim =
   | Readonly<{ status: "limited"; retryAfter: number }>
   | Readonly<{ status: "busy" }>;
 
+function isLocalDevelopment() {
+  return (
+    process.env["VERCEL"] !== "1" && process.env["NODE_ENV"] !== "production"
+  );
+}
+
+function usesLocalIntake() {
+  return isLocalDevelopment() && !process.env["DATABASE_URL"];
+}
+
+export async function hasActiveDeliveryTask(): Promise<boolean> {
+  if (usesLocalIntake()) return false;
+  const active = await hasActiveTask();
+  if (typeof active !== "boolean") throw new Error("Invalid task availability");
+  return active;
+}
+
 export async function claimChangeRequest(
   headers: Headers,
   turnToken?: string,
@@ -17,10 +39,7 @@ export async function claimChangeRequest(
   const turn = turnToken
     ? createHash("sha256").update(turnToken).digest("hex")
     : null;
-  if (
-    process.env["VERCEL"] !== "1" &&
-    process.env["NODE_ENV"] !== "production"
-  ) {
+  if (usesLocalIntake()) {
     if (locallyActive) {
       return { status: "busy" };
     }
@@ -45,22 +64,18 @@ export async function claimChangeRequest(
     };
   }
 
-  const ip = headers.get("x-vercel-forwarded-for")?.trim();
-  const database = process.env["SUPABASE_URL"];
-  const key = process.env["SUPABASE_SECRET_KEY"];
+  const ip = isLocalDevelopment()
+    ? "127.0.0.1"
+    : headers.get("x-vercel-forwarded-for")?.trim();
+  const key =
+    process.env["CHANGE_REQUEST_SIGNING_SECRET"] || process.env["DATABASE_URL"];
   if (
-    process.env["VERCEL"] !== "1" ||
+    (!isLocalDevelopment() && process.env["VERCEL"] !== "1") ||
     !ip ||
     !isIP(ip) ||
-    !database ||
-    !key?.startsWith("sb_secret_")
+    !key
   ) {
     throw new Error("The hosted change request limiter is unavailable");
-  }
-
-  const origin = new URL(database);
-  if (origin.protocol !== "https:" || origin.username || origin.password) {
-    throw new Error("SUPABASE_URL must be an HTTPS project URL");
   }
 
   const address = isIP(ip) === 6 ? new URL(`https://[${ip}]`).hostname : ip;
@@ -70,36 +85,7 @@ export async function claimChangeRequest(
     )
     .digest("hex");
   const claim = randomUUID();
-  const rpcHeaders = { apikey: key, "content-type": "application/json" };
-
-  async function call(
-    functionName: "claim_change_request" | "release_change_request",
-    body: Record<string, string>,
-  ) {
-    const result = await fetch(
-      new URL(`/rest/v1/rpc/${functionName}`, origin),
-      {
-        method: "POST",
-        headers: rpcHeaders,
-        body: JSON.stringify(body),
-        cache: "no-store",
-        redirect: "error",
-        signal: AbortSignal.timeout(5000),
-      },
-    );
-    if (!result.ok) {
-      throw new Error(
-        "The hosted change request limiter did not accept the request",
-      );
-    }
-    return result;
-  }
-
-  const result = await call("claim_change_request", {
-    visitor_key: visitor,
-    claim_id: claim,
-  });
-  const retryAfter: unknown = await result.json();
+  const retryAfter = await claimAnalysis(visitor, claim);
   if (
     typeof retryAfter !== "number" ||
     !Number.isInteger(retryAfter) ||
@@ -120,7 +106,7 @@ export async function claimChangeRequest(
   return {
     status: "claimed",
     async release() {
-      await call("release_change_request", { claim_id: claim });
+      await releaseAnalysis(claim);
     },
   };
 }

@@ -22,8 +22,7 @@ const confirmationLifetimeMs = 7 * 24 * 60 * 60 * 1000;
 
 function sign(purpose: string, value: string): string {
   const key =
-    process.env["CHANGE_REQUEST_SIGNING_SECRET"] ||
-    process.env["SUPABASE_SECRET_KEY"];
+    process.env["CHANGE_REQUEST_SIGNING_SECRET"] || process.env["DATABASE_URL"];
   if (!key && process.env["NODE_ENV"] === "production") {
     throw new Error("Change request signing is not configured");
   }

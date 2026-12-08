@@ -1,6 +1,8 @@
 import type { StoryChangeRequest } from "./change-request.ts";
 
 export const DECLINED_CHANGE_REPLY = "You are not authorized for that request.";
+export const ACTIVE_CHANGE_REPLY =
+  "A change is still in progress. We only process one task at a time.";
 export const changeChatMessageLimit = 500;
 
 export const changeRequestLimits = {

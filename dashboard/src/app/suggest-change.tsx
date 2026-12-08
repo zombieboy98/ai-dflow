@@ -1,11 +1,13 @@
 "use client";
 
 import {
+  ACTIVE_CHANGE_REPLY,
   changeChatMessageLimit,
   DECLINED_CHANGE_REPLY,
   type IntakeResponse,
 } from "@ai-dflow/contracts/intake";
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -51,6 +53,10 @@ export function SuggestChange() {
   const heading = useRef<HTMLHeadingElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
+  const statusVersion = useRef(0);
+  const [availability, setAvailability] = useState<
+    "checking" | "open" | "active" | "unavailable"
+  >("checking");
   const [messages, setMessages] = useState<ChatEntry[]>([greeting]);
   const [conversationToken, setConversationToken] = useState<string>();
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -63,7 +69,36 @@ export function SuggestChange() {
   >(null);
   const [pending, startTransition] = useTransition();
 
-  const showReview = Boolean(draft && reviewing);
+  const blocked = availability !== "open";
+  const showReview = Boolean(draft && reviewing && availability !== "active");
+  const refreshAvailability = useCallback(async () => {
+    const version = ++statusVersion.current;
+    let next: "open" | "active" | "unavailable" = "unavailable";
+    try {
+      const response = await fetch("/api/change-requests", {
+        cache: "no-store",
+        signal: AbortSignal.timeout(6000),
+      });
+      const status = (await response.json()) as { active?: boolean };
+      if (response.ok && typeof status.active === "boolean")
+        next = status.active ? "active" : "open";
+    } catch {
+      next = "unavailable";
+    }
+    if (version === statusVersion.current) setAvailability(next);
+  }, []);
+
+  useEffect(() => {
+    void refreshAvailability();
+  }, [refreshAvailability]);
+
+  useEffect(() => {
+    if (availability !== "active") return;
+    const timer = window.setInterval(() => {
+      void refreshAvailability();
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [availability, refreshAvailability]);
 
   useEffect(() => {
     if (transcript.current)
@@ -93,7 +128,7 @@ export function SuggestChange() {
   }
 
   function send(data: ChatAction) {
-    if (pending) return;
+    if (pending || blocked) return;
     if ("message" in data) {
       setMessages((history) => [
         ...history,
@@ -134,6 +169,8 @@ export function SuggestChange() {
               : "I have enough detail. Review the task when you’re ready.",
           );
         } else if (reply.status === "saved") {
+          statusVersion.current++;
+          setAvailability("active");
           setSaved(reply);
           setDraft(null);
           setReviewing(false);
@@ -153,6 +190,8 @@ export function SuggestChange() {
           }
           assistantReply(reply.message);
         }
+        if (reply && "status" in reply && reply.status === "busy")
+          await refreshAvailability();
       } catch {
         const message =
           data.action === "confirm"
@@ -202,15 +241,21 @@ export function SuggestChange() {
     ? showReview
       ? "Saving your approved task"
       : "Analyzing a change request"
-    : saved
-      ? saved.readiness === "ai-ready"
-        ? "Ready for the Dev Agent"
-        : "Waiting for engineer approval"
-      : draft
-        ? "Waiting for your approval"
-        : conversationToken
-          ? "Waiting for more details"
-          : "Waiting for a change request";
+    : availability === "active" && !saved
+      ? "A change is in progress"
+      : availability === "checking" && !saved
+        ? "Checking for an active change"
+        : availability === "unavailable" && !saved
+          ? "Change request intake is unavailable"
+          : saved
+            ? saved.readiness === "ai-ready"
+              ? "Ready for the Dev Agent"
+              : "Waiting for engineer approval"
+            : draft
+              ? "Waiting for your approval"
+              : conversationToken
+                ? "Waiting for more details"
+                : "Waiting for a change request";
 
   return (
     <>
@@ -225,7 +270,11 @@ export function SuggestChange() {
             type="button"
             disabled={pending}
             onClick={() => {
+              setAvailability((current) =>
+                current === "active" ? current : "checking",
+              );
               dialog.current?.showModal();
+              void refreshAvailability();
               (showReview || saved ? heading.current : composer.current)?.focus(
                 { preventScroll: true },
               );
@@ -233,13 +282,15 @@ export function SuggestChange() {
                 transcript.current.scrollTop = transcript.current.scrollHeight;
             }}
           >
-            {saved
-              ? "View saved task"
-              : showReview
-                ? "Review your draft"
-                : draft || conversationToken
-                  ? "Continue chat"
-                  : "Suggest a change"}
+            {availability === "active"
+              ? "Suggest a change"
+              : saved
+                ? "View saved task"
+                : showReview
+                  ? "Review your draft"
+                  : draft || conversationToken
+                    ? "Continue chat"
+                    : "Suggest a change"}
           </button>
         </header>
         <ol aria-label="Software delivery steps">
@@ -265,11 +316,12 @@ export function SuggestChange() {
                       : "Pending";
             }
             if (step === "Task creation")
-              detail = saved
-                ? "Saved"
-                : pending && showReview
-                  ? "In progress"
-                  : "Pending";
+              detail =
+                saved || availability === "active"
+                  ? "Saved"
+                  : pending && showReview
+                    ? "In progress"
+                    : "Pending";
             if (step === "Developer agent" && saved)
               detail =
                 saved.readiness === "ai-ready" ? "Ready" : "Engineer approval";
@@ -290,6 +342,9 @@ export function SuggestChange() {
         className="change-dialog"
         ref={dialog}
         aria-labelledby="change-heading"
+        onClose={() => {
+          if (saved) reset();
+        }}
       >
         <div className="dialog-header">
           <h2 id="change-heading" ref={heading} tabIndex={-1}>
@@ -341,7 +396,7 @@ export function SuggestChange() {
               <button
                 className="button"
                 type="button"
-                disabled={pending}
+                disabled={pending || blocked}
                 onClick={() =>
                   send({ action: "confirm", draftToken: draft.draftToken })
                 }
@@ -373,11 +428,6 @@ export function SuggestChange() {
                 ? "Your task is ready for the Dev Agent."
                 : "Your task was saved and is waiting for engineer approval."}
             </p>
-            <div className="change-dialog-footer">
-              <button className="button" type="button" onClick={reset}>
-                Start another request
-              </button>
-            </div>
           </>
         ) : (
           <>
@@ -388,23 +438,33 @@ export function SuggestChange() {
               aria-label="Change request chat"
               tabIndex={0}
             >
-              {messages.map(({ speaker, text }, index) => (
-                <div
-                  className="change-chat-message"
-                  key={index}
-                  data-speaker={speaker}
-                >
-                  <strong>{speaker}</strong>
-                  <p>{text}</p>
-                </div>
-              ))}
+              {blocked ? (
+                <p role="status">
+                  {availability === "active"
+                    ? ACTIVE_CHANGE_REPLY
+                    : availability === "checking"
+                      ? "Checking for an active change…"
+                      : "Change request intake is temporarily unavailable. Try again later."}
+                </p>
+              ) : (
+                messages.map(({ speaker, text }, index) => (
+                  <div
+                    className="change-chat-message"
+                    key={index}
+                    data-speaker={speaker}
+                  >
+                    <strong>{speaker}</strong>
+                    <p>{text}</p>
+                  </div>
+                ))
+              )}
               {pending ? <p role="status">Checking your message…</p> : null}
             </div>
             <form
               className="change-form change-dialog-footer"
               onSubmit={submit}
             >
-              <fieldset className="change-fields" disabled={pending}>
+              <fieldset className="change-fields" disabled={pending || blocked}>
                 <div className="change-chat-input">
                   <label>
                     Message

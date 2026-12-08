@@ -6,7 +6,7 @@ import {
 } from "node:crypto";
 import { isIP } from "node:net";
 import { cookies, headers } from "next/headers";
-import { deliveryRpc } from "./delivery-db";
+import { claimEngineerSignIn } from "../services/engineer-auth-service";
 
 const engineerCookie = "dflow-engineer";
 const sessionSeconds = 60 * 60 * 8;
@@ -24,7 +24,7 @@ function equal(left: string, right: string): boolean {
 function signature(payload: string, currentPassword: string): string {
   const key =
     process.env["ENGINEER_SESSION_SECRET"] ||
-    process.env["SUPABASE_SECRET_KEY"] ||
+    process.env["DATABASE_URL"] ||
     currentPassword;
   const versionedKey = createHmac("sha256", key)
     .update("engineer-session:" + currentPassword)
@@ -98,12 +98,12 @@ async function claimSignIn(currentPassword: string): Promise<boolean> {
   const identity = isIP(ip) === 6 ? new URL(`https://[${ip}]`).hostname : ip;
   const key =
     process.env["ENGINEER_SESSION_SECRET"] ||
-    process.env["SUPABASE_SECRET_KEY"] ||
+    process.env["DATABASE_URL"] ||
     currentPassword;
   const visitor_key = createHmac("sha256", key)
     .update("engineer-login:" + identity)
     .digest("hex");
-  const claimed = await deliveryRpc("claim_engineer_sign_in", { visitor_key });
+  const claimed = await claimEngineerSignIn(visitor_key);
   if (typeof claimed !== "boolean")
     throw new Error("Hosted login limiter unavailable");
   return claimed;

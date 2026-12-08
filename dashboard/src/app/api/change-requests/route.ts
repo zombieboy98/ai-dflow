@@ -4,6 +4,7 @@ import {
   type ChatChangeRequest,
 } from "@ai-dflow/contracts/change-request";
 import {
+  ACTIVE_CHANGE_REPLY,
   changeChatMessageLimit,
   type AcceptedChangeRequest,
   type IntakeResponse,
@@ -16,12 +17,28 @@ import {
   sealConversation,
   sealDraft,
 } from "../../../lib/change-draft";
-import { claimChangeRequest } from "../../../lib/change-request-limit";
-import { deliveryRpc, DeliveryDatabaseError } from "../../../lib/delivery-db";
+import {
+  claimChangeRequest,
+  hasActiveDeliveryTask,
+} from "../../../lib/change-request-limit";
+import { createTask } from "../../../services/change-request-service";
+import { DeliveryDatabaseError } from "../../../services/postgres";
 import { getGitHubRepository } from "../../../lib/github-repository";
 import { intakeAgent } from "../../../lib/intake-agent";
 
 const maxBodySize = 8192;
+
+export async function GET() {
+  const headers = { "Cache-Control": "no-store" };
+  try {
+    return Response.json(
+      { active: await hasActiveDeliveryTask() },
+      { headers },
+    );
+  } catch {
+    return Response.json({ active: null }, { status: 503, headers });
+  }
+}
 
 function respond(result: IntakeResponse, status: number) {
   const headers = new Headers({ "Cache-Control": "no-store" });
@@ -92,11 +109,11 @@ async function saveDraft(
     story: decision.story,
     requesterApprovedAt: new Date().toISOString(),
   };
-  const id = await deliveryRpc("create_delivery_task", {
-    p_context: context,
-    p_analysis_summary: decision.analysisSummary,
-    p_submitted_at: new Date(draft.metadata.submittedAt).toISOString(),
-    p_analyzed_at: new Date(draft.analyzedAt).toISOString(),
+  const id = await createTask({
+    context: context,
+    analysisSummary: decision.analysisSummary,
+    submittedAt: new Date(draft.metadata.submittedAt).toISOString(),
+    analyzedAt: new Date(draft.analyzedAt).toISOString(),
   });
   if (id !== context.taskId)
     throw new Error("Task creation returned a different ID");
@@ -174,8 +191,7 @@ export async function POST(request: Request) {
       return respond(
         {
           status: "busy",
-          message:
-            "Another change request is in progress. Try again when the flow is waiting.",
+          message: ACTIVE_CHANGE_REPLY,
         },
         409,
       );
@@ -230,8 +246,7 @@ export async function POST(request: Request) {
       return respond(
         {
           status: "busy",
-          message:
-            "Another change request is in progress. Try again when the flow is waiting.",
+          message: ACTIVE_CHANGE_REPLY,
         },
         409,
       );
