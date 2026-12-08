@@ -242,18 +242,77 @@ dialog h3 {
   font-size: 1rem;
 }
 
-.criteria,
-.history {
+.criteria {
   padding-left: 21px;
   margin: 7px 0 17px;
 }
 
-.history li + li {
-  margin-top: 8px;
+.history {
+  display: grid;
+  margin: 10px 0 0 5px;
+  padding: 0;
+  list-style: none;
 }
 
-.history p {
+.history-event {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  border-inline-start: 2px solid var(--line);
+  padding: 0 0 17px 17px;
+}
+
+.history-event:last-child {
+  border-color: transparent;
+  padding-bottom: 0;
+}
+
+.history-event::before {
+  position: absolute;
+  inset: 5px auto auto -6px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid #8f6fa8;
+  border-radius: 50%;
+  background: var(--paper);
+  content: "";
+}
+
+.history-event:first-child::before {
+  background: #8f6fa8;
+}
+
+.history-event-header,
+.history-event-time {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.history-event p,
+.history-event-time,
+.task-history-empty {
   color: var(--muted);
+}
+
+.history-event-time {
+  font-size: 0.8rem;
+}
+
+.actor-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+
+.history .actor-badge {
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  padding: 2px 7px;
+  font-size: 0.75rem;
+  font-weight: 650;
 }
 
 @media (max-width: 790px) {
@@ -434,32 +493,83 @@ dialog h3 {
 .delivery-flow li {
   border: 1px solid var(--line);
   border-radius: 7px;
-  padding: 6px 8px;
   font-size: 0.78rem;
   line-height: 1.3;
   color: var(--muted);
 }
 
-.delivery-flow li span {
+.flow-step-button,
+.flow-step-content {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 6px 8px;
+}
+
+.flow-step-button {
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.flow-step-button:hover {
+  background: #30153a0d;
+}
+
+.flow-step-label {
   display: block;
   color: var(--ink);
   font-weight: 650;
 }
 
-.delivery-flow li[data-status="In progress"],
-.delivery-flow li[data-status="Waiting"] {
+.flow-icons {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 16px;
+  margin-block: 1px 5px;
+}
+
+.actor-badge[data-actor="analyst"] {
+  color: #8a6300;
+}
+
+.actor-badge[data-actor="developer"] {
+  color: #1c5bb2;
+}
+
+.actor-badge[data-actor="reviewer"] {
+  color: #7038ae;
+}
+
+.actor-badge[data-actor="tester"] {
+  color: #ad4c17;
+}
+
+.actor-badge[data-actor="automation"] {
+  color: #147061;
+}
+
+.flow-icons .flow-check {
+  color: #236750;
+}
+
+.delivery-flow li[data-state="current"],
+.delivery-flow li[data-state="pending"] {
   border-color: #a987c3;
   background: #f1e8fc;
 }
 
-.delivery-flow li[data-status="Accepted"],
-.delivery-flow li[data-status="Received"] {
+.delivery-flow li[data-state="complete"] {
   border-color: #b6d2c6;
   background: #edf5f1;
 }
 
-.delivery-flow li[data-status="Rejected"],
-.delivery-flow li[data-status="Engineer review"] {
+.delivery-flow li[data-state="attention"] {
   border-color: #dec3ab;
   background: #faf0e6;
 }

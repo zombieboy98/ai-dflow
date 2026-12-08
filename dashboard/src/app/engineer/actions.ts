@@ -5,6 +5,8 @@ import { ACTIVE_CHANGE_REPLY } from "@ai-dflow/contracts/intake";
 import { isEligibleAgentScope } from "@ai-dflow/workflow/delivery";
 import { splitCriteria } from "@ai-dflow/workflow/intake";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
+import { dispatchDeveloperTask } from "../../services/developer-dispatch";
 import * as changeRequests from "../../services/change-request-service";
 import { DeliveryDatabaseError } from "../../services/postgres";
 import {
@@ -147,5 +149,6 @@ export async function markChangeAiReady(
   } catch {
     return "The AI Ready status could not be saved.";
   }
+  after(() => dispatchDeveloperTask(id));
   redirect("/engineer");
 }

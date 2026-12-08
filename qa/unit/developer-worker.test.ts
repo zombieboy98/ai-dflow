@@ -1,0 +1,202 @@
+import {
+  taskHistory,
+  type RecordedTaskEvent,
+} from "../../dashboard/src/lib/task-history.ts";
+import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import { requestDeveloperWorkflow } from "../../dashboard/src/services/developer-dispatch.ts";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import {
+  candidateCommit,
+  git,
+  parseCandidate,
+  type CandidateInput,
+} from "../../scripts/developer/candidate.ts";
+import { readEngineerReview } from "../../scripts/developer/github.ts";
+
+const path = "game/src/style.css";
+const taskId = "d39c3ae9-f55a-4cd6-b842-815bc8fd0b1e";
+const head = "a".repeat(40);
+const reviewer = { login: "engineer", type: "User" };
+
+void test("publisher reconstructs the validated commit and rejects an extra path", (context) => {
+  const cwd = mkdtempSync(join(tmpdir(), "developer-test-"));
+  context.after(() => rmSync(cwd, { recursive: true, force: true }));
+  git(["init", "-q"], cwd);
+  git(
+    [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "--allow-empty",
+      "--no-gpg-sign",
+      "-m",
+      "Base",
+    ],
+    cwd,
+  );
+  const parent = git(["rev-parse", "HEAD"], cwd).trim();
+  const task = {
+    version: 1,
+    repository: "example/game",
+    kind: "scoped-game-change",
+    issue: 1,
+    title: "Color the delivery dot",
+    proposal: "Change the delivery dot to cyan.",
+    criteria: ["The delivery dot appears cyan."],
+  } as const;
+  const candidate: CandidateInput = {
+    approval: {
+      taskId,
+      request: task,
+      status: "ai-ready",
+      engineerApproved: false,
+      scope: {
+        summary: task.proposal,
+        criteria: task.criteria,
+        writableFiles: [path],
+      },
+    },
+    base: parent,
+    parent,
+    runId: "123",
+    reviewId: null,
+    pr: null,
+    createdAt: "2026-12-08T11:00:00.000Z",
+    edits: [{ path, content: ".delivery { color: cyan; }\n" }],
+  };
+  const commit = candidateCommit(candidate, cwd);
+  const restored = parseCandidate(
+    JSON.parse(JSON.stringify({ ...candidate, head: commit })),
+  );
+  assert.equal(candidateCommit(restored, cwd), commit);
+  assert.equal(
+    git(["show", `${commit}:${path}`], cwd),
+    ".delivery { color: cyan; }\n",
+  );
+  assert.equal(git(["rev-parse", "HEAD"], cwd).trim(), parent);
+  assert.throws(
+    () =>
+      candidateCommit(
+        { ...candidate, edits: [{ path: "package.json", content: "{}" }] },
+        cwd,
+      ),
+    /outside the approved task/,
+  );
+});
+
+void test("review fixes require current changes requested by a listed engineer", async () => {
+  const requested = {
+    id: 123,
+    state: "CHANGES_REQUESTED",
+    commit_id: head,
+    user: reviewer,
+    body: "Use cyan.",
+  };
+  const notes = [{ path, body: "The dot still appears green." }];
+  const authorized = new Set(["engineer"]);
+  const readReview = (
+    reviews: object[],
+    currentHead = head,
+    engineers = authorized,
+  ) =>
+    readEngineerReview(
+      (endpoint) =>
+        Promise.resolve(endpoint.includes("/comments") ? notes : reviews),
+      "pulls/1",
+      "123",
+      currentHead,
+      engineers,
+    );
+  assert.deepEqual(await readReview([requested]), {
+    head,
+    summary: "Use cyan.",
+    comments: notes,
+  });
+  await assert.rejects(readReview([requested], "b".repeat(40)));
+  await assert.rejects(readReview([requested], head, new Set()));
+  await assert.rejects(
+    readReview([requested, { ...requested, id: 124, state: "APPROVED" }]),
+  );
+});
+
+void test("dashboard dispatch uses an Actions-only token and targets the saved task", async () => {
+  const { privateKey } = generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    privateKeyEncoding: { format: "pem", type: "pkcs8" },
+    publicKeyEncoding: { format: "pem", type: "spki" },
+  });
+  const paths: string[] = [];
+  await requestDeveloperWorkflow(
+    "example/game",
+    taskId,
+    { appId: "12", installationId: "34", privateKey },
+    (url, init) => {
+      assert.ok(url instanceof URL);
+      assert.equal(url.origin, "https://api.github.com");
+      assert.equal(init?.method, "POST");
+      assert.ok(typeof init.body === "string");
+      paths.push(url.pathname);
+      const payload: unknown = JSON.parse(init.body);
+      if (url.pathname === "/app/installations/34/access_tokens") {
+        assert.deepEqual(payload, {
+          repositories: ["game"],
+          permissions: { actions: "write" },
+        });
+        return Promise.resolve(Response.json({ token: "dispatch-token" }));
+      }
+      assert.equal(
+        new Headers(init.headers).get("Authorization"),
+        "Bearer dispatch-token",
+      );
+      assert.deepEqual(payload, { ref: "main", inputs: { task_id: taskId } });
+      return Promise.resolve(new Response(null, { status: 204 }));
+    },
+  );
+  assert.deepEqual(paths, [
+    "/app/installations/34/access_tokens",
+    "/repos/example/game/actions/workflows/developer.yml/dispatches",
+  ]);
+});
+
+void test("task history measures intake and each recorded attempt without counting gaps", () => {
+  const time = (minute: string) => `2026-12-08T09:${minute}:00Z`;
+  const event = (kind: string, minute: string): RecordedTaskEvent => ({
+    id: minute,
+    kind,
+    actor: kind === "analysis-passed" ? "intake" : "workflow",
+    detail: kind,
+    at: time(minute),
+  });
+  const events = [
+    event("development-started", "12"),
+    event("review-fixes-pushed", "11"),
+    event("development-started", "08"),
+    event("draft-pr-opened", "06"),
+    event("development-started", "04"),
+    event("analysis-passed", "02"),
+  ];
+  const history = taskHistory(events, time("01"), "Doing");
+  assert.deepEqual(
+    history.map(({ id, actor, startedAt, endedAt, ongoing }) => [
+      id,
+      actor,
+      startedAt,
+      endedAt,
+      ongoing,
+    ]),
+    [
+      ["12", "developer", time("12"), null, true],
+      ["11", "developer", time("11"), null, undefined],
+      ["08", "developer", time("08"), time("11"), undefined],
+      ["06", "developer", time("06"), null, undefined],
+      ["04", "developer", time("04"), time("06"), undefined],
+      ["02", "analyst", time("01"), time("02"), undefined],
+    ],
+  );
+});

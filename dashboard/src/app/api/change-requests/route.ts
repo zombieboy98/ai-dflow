@@ -1,6 +1,7 @@
 import { analyzeIntake, IntakeQuotaError } from "@ai-dflow/agents/intake";
 import {
   asRecord,
+  isTaskId,
   type ChatChangeRequest,
 } from "@ai-dflow/contracts/change-request";
 import {
@@ -9,6 +10,8 @@ import {
   type AcceptedChangeRequest,
   type IntakeResponse,
 } from "@ai-dflow/contracts/intake";
+import { after } from "next/server";
+import { dispatchDeveloperTask } from "../../../services/developer-dispatch";
 import { handleChangeRequest } from "@ai-dflow/workflow/intake";
 import {
   newRequestMetadata,
@@ -19,7 +22,7 @@ import {
 } from "../../../lib/change-draft";
 import {
   claimChangeRequest,
-  hasActiveDeliveryTask,
+  readDeliveryProgress,
 } from "../../../lib/change-request-limit";
 import { createTask } from "../../../services/change-request-service";
 import { DeliveryDatabaseError } from "../../../services/postgres";
@@ -28,11 +31,15 @@ import { intakeAgent } from "../../../lib/intake-agent";
 
 const maxBodySize = 8192;
 
-export async function GET() {
+export async function GET(request: Request) {
   const headers = { "Cache-Control": "no-store" };
   try {
+    const previous = new URL(request.url).searchParams.get("previous");
+    const progress = await readDeliveryProgress(
+      isTaskId(previous) ? previous : null,
+    );
     return Response.json(
-      { active: await hasActiveDeliveryTask() },
+      { active: progress !== null && progress.stage !== "Released", progress },
       { headers },
     );
   } catch {
@@ -121,6 +128,7 @@ async function saveDraft(
     decision.readiness === "needs-engineer-approval"
       ? decision.readiness
       : "ai-ready";
+  if (readiness === "ai-ready") after(() => dispatchDeveloperTask(id));
   return respond({ status: "saved", taskId: id, readiness }, 200);
 }
 

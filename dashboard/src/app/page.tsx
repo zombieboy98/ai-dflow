@@ -6,6 +6,7 @@ import { demoTasks } from "./demo-data";
 import { GameFrame } from "./game-frame";
 import { SuggestChange } from "./suggest-change";
 import { TaskBoard } from "./task-board";
+import { TaskDetailsProvider } from "./task-details-dialog";
 
 function getGameOrigin(): string {
   const url = new URL(process.env["GAME_ORIGIN"] ?? "http://127.0.0.1:5173");
@@ -38,21 +39,23 @@ export default function Home() {
           <Link href="/engineer">Engineer sign-in</Link>
         </p>
       </header>
-      <SuggestChange />
-      <div className="workspace">
-        <section aria-label="Pocket Courier" className="panel game-panel">
-          <div className="game-toolbar">
-            <div>
-              <span className="release-label">Game build</span>
-              <strong>Local development</strong>
+      <TaskDetailsProvider>
+        <SuggestChange />
+        <div className="workspace">
+          <section aria-label="Pocket Courier" className="panel game-panel">
+            <div className="game-toolbar">
+              <div>
+                <span className="release-label">Game build</span>
+                <strong>Local development</strong>
+              </div>
             </div>
-          </div>
-          <GameFrame gameOrigin={gameOrigin} />
-        </section>
-        <Suspense fallback={<TaskBoard tasks={[]} mode="loading" />}>
-          <TaskBoardSection />
-        </Suspense>
-      </div>
+            <GameFrame gameOrigin={gameOrigin} />
+          </section>
+          <Suspense fallback={<TaskBoard tasks={[]} mode="loading" />}>
+            <TaskBoardSection />
+          </Suspense>
+        </div>
+      </TaskDetailsProvider>
     </main>
   );
 }
@@ -63,7 +66,17 @@ async function TaskBoardSection() {
     !process.env["DATABASE_URL"] &&
     process.env["NODE_ENV"] !== "production"
   ) {
-    return <TaskBoard tasks={demoTasks} mode="demo" />;
+    return (
+      <TaskBoard
+        tasks={demoTasks.map(({ id, title, stage, readiness }) => ({
+          id,
+          title,
+          stage,
+          readiness,
+        }))}
+        mode="demo"
+      />
+    );
   }
   const tasks = await listTaskBoardEntries().catch(() => null);
   return (

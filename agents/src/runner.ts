@@ -44,6 +44,12 @@ const profiles = {
 
 type ToolResult = string | QaEvidence;
 
+export type DeveloperReview = Readonly<{
+  head: string;
+  summary: string;
+  comments: readonly { path: string; body: string }[];
+}>;
+
 export type AgentAdapter = (
   request: Readonly<{
     role: AgentRole;
@@ -54,6 +60,7 @@ export type AgentAdapter = (
     tools: readonly AgentCall["tool"][];
     writableFiles?: readonly string[];
     repair?: Exclude<QaEvidence, { outcome: "passed" }>;
+    review?: DeveloperReview;
   }>,
   invoke: (call: unknown) => Promise<ToolResult>,
 ) => Promise<unknown>;
@@ -69,6 +76,7 @@ type RunInput = Readonly<{
   task: AgentTask;
   approval: TaskApproval;
   head: string;
+  review?: DeveloperReview;
   repair?: Readonly<{
     evidence: Exclude<QaEvidence, { outcome: "passed" }>;
     priorAttempts: number;
@@ -91,7 +99,7 @@ type AgentResult<Role extends AgentRole> =
 
 export async function runAgent<Role extends AgentRole>(
   role: Role,
-  { task, approval, head, repair }: RunInput,
+  { task, approval, head, repair, review }: RunInput,
   adapter: AgentAdapter,
   tools: BoundTools,
 ): Promise<AgentResult<Role>> {
@@ -102,6 +110,11 @@ export async function runAgent<Role extends AgentRole>(
   const writableFiles = new Set(approval.scope.writableFiles);
   if (!objectId.test(head)) {
     throw new Error("Agent work requires an immutable head");
+  }
+  if (review && (role !== "developer" || review.head !== head || repair)) {
+    throw new Error(
+      "Review fixes require feedback for the current developer candidate",
+    );
   }
   if (
     repair &&
@@ -132,6 +145,7 @@ export async function runAgent<Role extends AgentRole>(
     tools: [...allowed],
     ...(role === "developer" ? { writableFiles: [...writableFiles] } : {}),
     ...(repair ? { repair: { ...repair.evidence } } : {}),
+    ...(review ? { review } : {}),
   };
   let active = true;
   let inFlight = false;

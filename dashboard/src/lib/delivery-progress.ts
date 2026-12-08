@@ -1,0 +1,195 @@
+import type { RequestReadiness } from "@ai-dflow/contracts/change-request";
+import type { Stage } from "@ai-dflow/workflow/policy";
+
+export type DeliveryProgress = Readonly<{
+  taskId: string;
+  stage: Stage;
+  readiness: RequestReadiness | null;
+  hasPullRequest: boolean;
+  hasBuild: boolean;
+  dispatch: "queued" | "failed" | "run-failed" | null;
+}>;
+
+type StepState = "idle" | "pending" | "current" | "complete" | "attention";
+type Step = Readonly<{ detail: string; state: StepState }>;
+
+const idle: Step = { detail: "Idle", state: "idle" };
+const pending = (detail = "Pending"): Step => ({ detail, state: "pending" });
+const current = (detail: string): Step => ({ detail, state: "current" });
+const complete = (detail: string): Step => ({ detail, state: "complete" });
+const attention = (detail: string): Step => ({ detail, state: "attention" });
+
+export const deliverySteps = [
+  ["Change request", "visitor"],
+  ["Analysis", "analyst"],
+  ["Your approval", "visitor"],
+  ["Task creation", "system"],
+  ["Developer agent", "developer"],
+  ["Pull request", "developer"],
+  ["Code review", "reviewer"],
+  ["QA", "tester"],
+  ["Merge", "automation"],
+  ["Build", "system"],
+  ["Release", "system"],
+] as const;
+
+export type DeliveryStep = (typeof deliverySteps)[number][0];
+
+function pickupStep(dispatch: DeliveryProgress["dispatch"] | undefined): Step {
+  if (dispatch === "failed") return attention("Dispatch failed");
+  if (dispatch === "run-failed") return attention("Run failed");
+  return pending(dispatch === "queued" ? "Pending · Queued" : "Pending");
+}
+
+export function projectDeliveryFlow(
+  input: Readonly<{
+    progress: DeliveryProgress | null;
+    fallback: "waiting" | "engineer" | "ready";
+    saving: boolean;
+    analyzing: boolean;
+    conversation: boolean;
+    draft: boolean;
+    analysis: "Accepted" | "Engineer review" | "Rejected" | null;
+    approval: "waiting" | "approved" | "rejected" | null;
+  }>,
+) {
+  const {
+    progress,
+    fallback,
+    saving,
+    analyzing,
+    conversation,
+    draft,
+    analysis,
+    approval,
+  } = input;
+  const saved = progress !== null || fallback !== "waiting";
+  const stage = progress?.stage;
+  const ready = progress
+    ? progress.readiness === "ai-ready"
+    : fallback === "ready";
+  const hasPullRequest = progress?.hasPullRequest === true;
+  const testing = stage === "Testing";
+  const deploying = stage === "Deploying";
+  const released = stage === "Released";
+  const pastReview = testing || deploying || released;
+  const steps: Record<DeliveryStep, Step> = {
+    "Change request":
+      saved || analyzing || conversation || analysis
+        ? complete("Received")
+        : idle,
+    Analysis: saved
+      ? complete("Accepted")
+      : analyzing
+        ? current("In progress")
+        : analysis === "Rejected"
+          ? attention(analysis)
+          : analysis
+            ? complete(analysis)
+            : conversation
+              ? current("Needs details")
+              : idle,
+    "Your approval":
+      saved || approval === "approved"
+        ? complete("Approved")
+        : approval === "rejected"
+          ? attention("Rejected")
+          : draft
+            ? current("Waiting")
+            : idle,
+    "Task creation": saved
+      ? complete("Saved")
+      : saving
+        ? current("In progress")
+        : idle,
+    "Developer agent":
+      saved && !ready
+        ? current("Engineer approval")
+        : stage === "Doing"
+          ? current(hasPullRequest ? "Applying review fixes" : "In progress")
+          : hasPullRequest || pastReview
+            ? complete("Completed")
+            : saved
+              ? pickupStep(progress?.dispatch)
+              : idle,
+    "Pull request": hasPullRequest ? complete("Opened") : idle,
+    "Code review": pastReview
+      ? complete("Completed")
+      : stage === "Review"
+        ? pending()
+        : idle,
+    QA:
+      deploying || released
+        ? complete("Passed")
+        : testing
+          ? current("In progress")
+          : idle,
+    Merge: deploying || released ? complete("Merged") : idle,
+    Build:
+      released || progress?.hasBuild
+        ? complete("Built")
+        : deploying
+          ? current("In progress")
+          : idle,
+    Release: released
+      ? complete("Released")
+      : deploying && progress?.hasBuild
+        ? current("In progress")
+        : idle,
+  };
+  return steps;
+}
+
+const developerStatus: Readonly<Record<string, string>> = {
+  "Run failed": "The Developer run failed and is waiting for a retry",
+  "Dispatch failed": "The Developer workflow could not start automatically",
+  "Engineer approval": "Waiting for engineer approval",
+  "In progress": "Developer Agent is processing the task",
+  "Applying review fixes": "Developer Agent is applying review fixes",
+  "Pending · Queued": "Developer Agent is queued",
+  Pending: "Waiting for the Developer Agent",
+};
+
+export function deliveryStatus({
+  progress,
+  developer,
+  availability,
+  analyzing,
+  saving,
+  hasDraft,
+  hasConversation,
+}: Readonly<{
+  progress: DeliveryProgress | null;
+  developer: string;
+  availability: "active" | "checking" | "open" | "unavailable";
+  analyzing: boolean;
+  saving: boolean;
+  hasDraft: boolean;
+  hasConversation: boolean;
+}>) {
+  if (saving) return "Saving your approved task";
+  if (analyzing) return "Analyzing a change request";
+
+  switch (progress?.stage) {
+    case "Released":
+      return "Change released. Waiting for a change request";
+    case "Review":
+      return "Pull request ready for code review";
+    case "Testing":
+      return "QA is in progress";
+    case "Deploying":
+      return progress.hasBuild
+        ? "Release is in progress"
+        : "Build is in progress";
+  }
+
+  const developerMessage = developerStatus[developer];
+  if (developerMessage) return developerMessage;
+  if (availability === "active") return "A change is in progress";
+  if (availability === "checking") return "Checking for an active change";
+  if (availability === "unavailable")
+    return "Change request intake is unavailable";
+  if (hasDraft) return "Waiting for your approval";
+  if (hasConversation) return "Waiting for more details";
+  return "Waiting for a change request";
+}

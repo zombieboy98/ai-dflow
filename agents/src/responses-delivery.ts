@@ -65,7 +65,7 @@ async function readEvidence(
           throw new Error("Expected game source");
         files.push({ path, content });
       }
-      return { files, repair: request.repair };
+      return { files, repair: request.repair, review: request.review };
     }
     case "reviewer":
       return { diff: await invoke({ tool: "read-candidate-diff" }) };

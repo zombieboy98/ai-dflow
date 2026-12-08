@@ -1,7 +1,7 @@
 "use client";
 
 import { stages } from "@ai-dflow/workflow/policy";
-import { useRef, useState } from "react";
+import { useTaskDetails } from "./task-details-dialog";
 import type { TaskBoardEntry } from "../services/task-board-service";
 
 export function TaskBoard({
@@ -11,11 +11,7 @@ export function TaskBoard({
   tasks: readonly TaskBoardEntry[];
   mode: "demo" | "live" | "loading" | "unavailable";
 }>) {
-  const [selectedId, setSelectedId] = useState<TaskBoardEntry["id"] | null>(
-    null,
-  );
-  const dialog = useRef<HTMLDialogElement>(null);
-  const selected = tasks.find((task) => task.id === selectedId);
+  const openTask = useTaskDetails();
 
   return (
     <section aria-labelledby="board-title" className="panel board-panel">
@@ -43,10 +39,8 @@ export function TaskBoard({
                   className="task"
                   key={task.id}
                   type="button"
-                  onClick={() => {
-                    setSelectedId(task.id);
-                    dialog.current?.showModal();
-                  }}
+                  aria-haspopup="dialog"
+                  onClick={() => openTask(task.id)}
                 >
                   <span>{task.title}</span>
                   {stage === "Blocked" ? <small>{task.readiness}</small> : null}
@@ -55,53 +49,6 @@ export function TaskBoard({
           </li>
         ))}
       </ol>
-      <dialog
-        aria-labelledby="task-title"
-        ref={dialog}
-        onClose={() => setSelectedId(null)}
-      >
-        <div className="dialog-header">
-          <h2 id="task-title">{selected?.title}</h2>
-          <form method="dialog">
-            <button className="button close" type="submit">
-              Close
-            </button>
-          </form>
-        </div>
-        {selected ? (
-          <>
-            <p className="dialog-status">
-              {selected.stage} · {selected.readiness}
-              {mode === "demo" ? " · Sample task" : ""}
-            </p>
-            {selected.issueUrl ? (
-              <p>
-                <a href={selected.issueUrl}>GitHub issue</a>
-              </p>
-            ) : null}
-            {selected.pullRequestUrl ? (
-              <p>
-                <a href={selected.pullRequestUrl}>Pull request</a>
-              </p>
-            ) : null}
-            <h3>Acceptance criteria</h3>
-            <ul className="criteria">
-              {selected.criteria.map((criterion, index) => (
-                <li key={index}>{criterion}</li>
-              ))}
-            </ul>
-            <h3>History</h3>
-            <ol className="history">
-              {selected.history.map(({ title, detail }, index) => (
-                <li key={index}>
-                  <strong>{title}</strong>
-                  <p>{detail}</p>
-                </li>
-              ))}
-            </ol>
-          </>
-        ) : null}
-      </dialog>
     </section>
   );
 }

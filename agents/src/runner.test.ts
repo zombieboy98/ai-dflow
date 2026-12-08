@@ -435,3 +435,21 @@ void test("only current reproduced failures consume the two-repair allowance", a
     /automatic repair/,
   );
 });
+
+void test("developer does not call the adapter for stale review feedback", async () => {
+  const adapter: AgentAdapter = () => {
+    assert.fail("The adapter should not receive stale review feedback");
+  };
+  await assert.rejects(
+    runAgent(
+      "developer",
+      {
+        ...input,
+        review: { head: other, summary: "Fix the undo label.", comments: [] },
+      },
+      adapter,
+      {},
+    ),
+    /current developer candidate/,
+  );
+});

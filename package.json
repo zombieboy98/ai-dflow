@@ -14,7 +14,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit && pnpm -r run typecheck",
-    "test": "node --test packages/workflow/src/policy.test.ts qa/unit/game-engine.test.ts agents/src/runner.test.ts agents/src/intake.test.ts packages/workflow/src/intake.test.ts qa/unit/change-draft.test.ts",
+    "test": "node --test packages/workflow/src/policy.test.ts qa/unit/game-engine.test.ts agents/src/runner.test.ts agents/src/intake.test.ts packages/workflow/src/intake.test.ts qa/unit/change-draft.test.ts qa/unit/developer-worker.test.ts",
     "test:e2e": "playwright test",
     "check:agent-patch": "node scripts/check-agent-patch.ts",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",

@@ -2,7 +2,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import {
   claimAnalysis,
-  hasActiveTask,
+  getDeliveryProgress,
   releaseAnalysis,
 } from "../services/change-request-service";
 
@@ -25,11 +25,8 @@ function usesLocalIntake() {
   return isLocalDevelopment() && !process.env["DATABASE_URL"];
 }
 
-export async function hasActiveDeliveryTask(): Promise<boolean> {
-  if (usesLocalIntake()) return false;
-  const active = await hasActiveTask();
-  if (typeof active !== "boolean") throw new Error("Invalid task availability");
-  return active;
+export async function readDeliveryProgress(previousTaskId: string | null) {
+  return usesLocalIntake() ? null : await getDeliveryProgress(previousTaskId);
 }
 
 export async function claimChangeRequest(

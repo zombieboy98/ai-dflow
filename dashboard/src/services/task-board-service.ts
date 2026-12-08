@@ -3,6 +3,11 @@ import {
   type RequestReadiness,
 } from "@ai-dflow/contracts/change-request";
 import type { Stage } from "@ai-dflow/workflow/policy";
+import {
+  taskHistory,
+  type RecordedTaskEvent,
+  type TaskHistoryEvent,
+} from "../lib/task-history.ts";
 import { queryValue } from "./postgres.ts";
 
 export type TaskBoardEntry = Readonly<{
@@ -10,71 +15,87 @@ export type TaskBoardEntry = Readonly<{
   title: string;
   stage: Stage;
   readiness: string;
-  criteria: readonly string[];
-  history: readonly { title: string; detail: string }[];
-  issueUrl?: string;
-  pullRequestUrl?: string;
 }>;
 
-type HistoryRow = Readonly<{
+export type TaskDetails = TaskBoardEntry &
+  Readonly<{
+    criteria: readonly string[];
+    history: readonly TaskHistoryEvent[];
+    issueUrl?: string;
+    pullRequestUrl?: string;
+  }>;
+
+type BoardRow = Readonly<{
   task_id: string;
   title: string;
   stage: Stage;
   readiness: RequestReadiness;
-  acceptance_criteria: string;
-  github_repository: string;
-  github_issue_number: number | null;
-  github_pr_number: number | null;
-  events: TaskBoardEntry["history"];
 }>;
+
+type DetailsRow = BoardRow &
+  Readonly<{
+    acceptance_criteria: string;
+    github_repository: string;
+    github_issue_number: number | null;
+    github_pr_number: number | null;
+    submitted_at: string;
+    events: readonly RecordedTaskEvent[];
+  }>;
+
+function boardEntry(row: BoardRow): TaskBoardEntry {
+  return {
+    id: row.task_id,
+    title: row.title,
+    stage: row.stage,
+    readiness: readinessLabels[row.readiness],
+  };
+}
 
 export async function listTaskBoardEntries(): Promise<TaskBoardEntry[]> {
   const rows = await queryValue(
-    (sql) => sql<{ value: HistoryRow[] }[]>`
+    (sql) => sql<{ value: BoardRow[] }[]>`
     select coalesce(jsonb_agg(board order by board.finished_at nulls first, board.accepted_at desc), '[]'::jsonb) as value
     from (
-      select recent.*, coalesce(history.events, '[]'::jsonb) as events
-      from (
-        select task_id, title, stage, readiness, acceptance_criteria, github_repository,
-               github_issue_number, github_pr_number, finished_at, accepted_at
-        from public.change_request_history
-        order by finished_at nulls first, accepted_at desc
-        limit 50
-      ) recent
-      cross join lateral (
-        select jsonb_agg(jsonb_build_object(
-          'title', initcap(replace(event.kind, '-', ' ')),
-          'detail', event.summary
-        ) order by event.occurred_at, event.id) as events
-        from (
-          select kind, summary, occurred_at, id
-          from public.change_request_history_events
-          where task_id = recent.task_id
-          order by occurred_at desc, id desc
-          limit 20
-        ) event
-      ) history
+      select task_id, title, stage, readiness, finished_at, accepted_at
+      from public.change_request_history
+      order by finished_at nulls first, accepted_at desc
+      limit 50
     ) board`,
   );
+  return rows.map(boardEntry);
+}
 
-  return rows.map((row) => {
-    const repository = "https://github.com/" + row.github_repository;
-    return {
-      id: row.task_id,
-      title: row.title,
-      stage: row.stage,
-      readiness: readinessLabels[row.readiness],
-      criteria: row.acceptance_criteria
-        .split(/\r?\n/)
-        .map((item) => item.trim())
-        .filter(Boolean),
-      history: row.events,
-      ...(row.github_issue_number
-        ? { issueUrl: `${repository}/issues/${row.github_issue_number}` }
-        : {}),
-      ...(row.github_pr_number
-        ? { pullRequestUrl: `${repository}/pull/${row.github_pr_number}` }
-        : {}),
-    };
-  });
+export async function readTaskDetails(id: string): Promise<TaskDetails | null> {
+  const row = await queryValue(
+    (sql) => sql<{ value: DetailsRow | null }[]>`
+    select (
+      select to_jsonb(request) || jsonb_build_object('events', coalesce(history.events, '[]'::jsonb))
+      from public.change_request_history request
+      cross join lateral (
+        select jsonb_agg(jsonb_build_object(
+          'id', event.id::text, 'kind', event.kind, 'actor', event.actor,
+          'detail', event.summary, 'at', event.occurred_at
+        ) order by event.occurred_at desc, event.id desc) as events
+        from public.change_request_history_events event
+        where event.task_id = request.task_id
+      ) history
+      where request.task_id = ${id}::uuid
+    ) as value`,
+  );
+  if (!row) return null;
+  const repository = "https://github.com/" + row.github_repository;
+  return {
+    ...boardEntry(row),
+    criteria: row.acceptance_criteria
+      .split(/\r?\n/)
+      .map((item) => item.trim())
+      .filter(Boolean),
+    history: taskHistory(row.events, row.submitted_at, row.stage),
+    ...(row.github_issue_number
+      ? { issueUrl: `${repository}/issues/${row.github_issue_number}` }
+      : {}),
+    ...(row.github_pr_number
+      ? { pullRequestUrl: `${repository}/pull/${row.github_pr_number}` }
+      : {}),
+  };
 }

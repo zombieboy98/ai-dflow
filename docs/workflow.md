@@ -49,11 +49,26 @@ The role runner loads one skill from `agents/skills/` into each request. The Typ
 
 The role tool list excludes shell, credential, GitHub write, and deployment access. The merge gate requires current issue approval, a review approval, passing QA, and required checks at the same head. A reproduced failure can trigger two repairs. Infrastructure errors go to CI retry and leave the repair budget intact.
 
-The local walkthrough uses real Chromium tests with routed candidate assets. The default run uses deterministic adapters. The optional model run sends approved game source, the candidate diff, or browser evidence to its corresponding role in a single structured Responses request. The trusted Chromium result remains the QA gate. Hosted task dispatch and the isolated candidate worker are separate integration work.
+The local walkthrough uses real Chromium tests with routed candidate assets. The default run uses deterministic adapters. The optional model run sends approved game source, the candidate diff, or browser evidence to its corresponding role in a single structured Responses request. The trusted Chromium result remains the QA gate. Hosted QA and reviewer dispatch are separate integration work.
+
+## Run the Developer Agent
+
+1. Register a GitHub App with **Contents** and **Pull requests** set to **Read and write** under **Repository permissions**. Install it on the demo repository only. Approve any permissions change on the installation. The workflow uses the GitHub API and needs no webhook or OAuth setup. Generate a private key in the App settings. Copy the App ID from those settings and the installation ID from the URL of the installed App's configuration page. [GitHub App permissions](https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration#changing-the-permissions-of-a-github-app)
+2. Open the repository's **Settings → Secrets and variables → Actions**. Set variables `DEV_APP_ID`, `DEV_APP_INSTALLATION_ID`, and `ENGINEER_LOGINS`. Set secrets `DEV_APP_PRIVATE_KEY` (the entire PEM file), `DATABASE_URL` (the Supabase transaction pooler connection), and `OPEN_ROUTER_KEY`. Create the `agent-authored` label in the repository.
+3. To enable automatic dispatch, install a GitHub App on the demo repository with **Actions** set to **Read and write**. Set `DEV_DISPATCH_APP_ID`, `DEV_DISPATCH_INSTALLATION_ID`, and `DEV_DISPATCH_PRIVATE_KEY` in the dashboard’s server-side Vercel environment. A separate dispatch App lets you keep the publishing key in GitHub Actions. The dispatcher requests an installation token with Actions access for the configured repository. The workflow and dashboard must both be deployed.
+4. Apply [developer worker SQL](../supabase/setup/developer_worker.sql) using the Supabase SQL Editor after the intake and history setup. Keep `DIRECT_URL` for Prisma CLI commands.
+5. Approve an eligible draft in the dashboard, or mark an engineer-approved task **AI Ready**. The dashboard saves the task before asking GitHub to run the workflow for that exact task ID. The worker claims the task, generates a candidate, validates it, and records the draft PR in **Review**. If dispatch fails, the task stays saved and the delivery flow shows the failure. Use **Actions → Developer Agent → Run workflow** on `main` with both inputs blank to pick up the active eligible task manually.
+6. To request a fix, an engineer on the `ENGINEER_LOGINS` list submits a **Request changes** review on the linked PR's current commit. Use the numeric review ID from the review link's `#pullrequestreview-…` anchor as the workflow's `review_id` input. The worker validates the review and updates the same PR. Feedback that expands the approved file scope requires engineer handling.
+
+The candidate code runs in its own validation job without database, model, or App credentials. The publishing job recreates and verifies the exact commit without running its code. The App token is scoped to the demo repository. The worker publishes to `agent/<task-id>` and stops at review.
+
+A generation or validation failure releases the task for another manual run. If a run is interrupted before publishing, rerun it or start a new run after the 40-minute claim expires. If a publishing attempt fails after the commit is pinned, use **Re-run failed jobs** on the same run within seven days so the publisher can recover the original candidate and resume safely.
+
+The delivery flow shows **Idle** until there is work for a step. A saved task awaiting the developer or code reviewer shows **Pending**. Open a pending step or a taskboard card to see the same task timeline, newest event first. Durations use recorded start and end times for intake and developer attempts. Intake elapsed time includes time spent gathering clarification. Single-timestamp events appear as milestones.
 
 ## Enforce the patch boundary
 
-The publisher must run this against the proposed Git tree before pushing a branch or updating a PR.
+The publisher checks the proposed Git tree against the task's approved paths before pushing. To run the standalone repository path and mode check locally, use the following command.
 
 ```sh
 pnpm check:agent-patch <base-commit> <candidate-commit>

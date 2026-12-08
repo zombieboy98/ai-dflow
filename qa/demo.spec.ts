@@ -56,7 +56,22 @@ test("opens sample history and exposes the blocked approval", async ({
   await page.goto("/");
   await page.getByRole("button", { name: "Add one-step undo" }).click();
   const dialog = page.getByRole("dialog", { name: "Add one-step undo" });
-  await expect(dialog.getByText("QA failed", { exact: true })).toBeVisible();
+  const events = dialog.getByRole("list", {
+    name: "Task events, newest first",
+  });
+  await expect(events.getByRole("listitem").first()).toContainText(
+    "Release verified",
+  );
+  await expect(events.getByRole("listitem").last()).toContainText(
+    "Approved to start",
+  );
+  const failed = events.getByRole("listitem").filter({ hasText: "QA failed" });
+  await expect(failed).toContainText("QA bot");
+  await expect(failed).toContainText("Duration 50s");
+  await expect(failed.locator("time")).toHaveAttribute(
+    "datetime",
+    "2026-12-08T09:15:12+08:00",
+  );
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toBeHidden();
   await page.getByRole("button", { name: /Redesign the save format/ }).click();
@@ -259,4 +274,95 @@ test("shows the live intake steps, returns to waiting, and enforces the cooldown
   });
   expect(directDraft.status()).toBe(400);
   expect(await directDraft.json()).toBe(false);
+});
+
+test("shows queued, working, and completed developer steps as the task advances", async ({
+  page,
+}) => {
+  let stage = "Todo";
+  await page.route("**/api/tasks/test-task", (route) =>
+    route.fulfill({
+      json: {
+        id: "test-task",
+        title: "Make the delivery dot cyan",
+        stage,
+        readiness: "AI Ready",
+        criteria: ["The dot is cyan."],
+        pullRequestUrl: "https://github.com/example/game/pull/7",
+        history: [],
+      },
+    }),
+  );
+  await page.route(/\/api\/change-requests(?:\?.*)?$/, (route) =>
+    route.fulfill({
+      json: {
+        active: stage !== "Released",
+        progress: {
+          taskId: "test-task",
+          stage,
+          readiness: "ai-ready",
+          hasPullRequest: stage === "Review" || stage === "Released",
+          hasBuild: stage === "Released",
+          dispatch: "queued",
+        },
+      },
+    }),
+  );
+  await page.goto("/");
+  const flow = page.getByRole("region", { name: "Delivery flow" });
+  const developer = flow
+    .getByRole("listitem")
+    .filter({ hasText: "Developer agent" });
+  const pullRequest = flow
+    .getByRole("listitem")
+    .filter({ hasText: "Pull request" });
+  await expect(developer).toContainText("Queued");
+  await expect(developer.locator(".flow-icons svg")).toHaveCount(1);
+  await expect(pullRequest.locator(".actor-badge")).toHaveAttribute(
+    "data-actor",
+    "developer",
+  );
+  const codeReview = flow
+    .getByRole("listitem")
+    .filter({ hasText: "Code review" });
+  await expect(codeReview).toContainText("Idle");
+  await developer.getByRole("button").click();
+  const details = page.getByRole("dialog", {
+    name: "Make the delivery dot cyan",
+  });
+  await expect(details).toContainText("The dot is cyan.");
+  await details.getByRole("button", { name: "Close" }).click();
+
+  stage = "Doing";
+  await expect(developer).toContainText("In progress", { timeout: 7000 });
+  await expect(developer).toHaveAttribute("aria-current", "step");
+
+  stage = "Review";
+  await expect(developer).toContainText("Completed", { timeout: 7000 });
+  await expect(developer.locator(".flow-check")).toBeVisible();
+  await expect(pullRequest.locator(".flow-check")).toBeVisible();
+  await expect(flow.locator('[data-state="complete"] .flow-check')).toHaveCount(
+    6,
+  );
+  await expect(codeReview).toContainText("Pending");
+  await codeReview.getByRole("button").click();
+  await expect(
+    details.getByRole("link", { name: "Pull request" }),
+  ).toHaveAttribute("href", "https://github.com/example/game/pull/7");
+  await details.getByRole("button", { name: "Close" }).click();
+  await expect(flow.getByRole("status")).toHaveText(
+    "Pull request ready for code review",
+  );
+
+  stage = "Released";
+  await expect(flow.getByRole("status")).toHaveText(
+    "Change released. Waiting for a change request",
+    { timeout: 7000 },
+  );
+  await expect(
+    flow
+      .getByRole("listitem")
+      .filter({ hasText: "Release" })
+      .locator(".flow-check"),
+  ).toBeVisible();
 });

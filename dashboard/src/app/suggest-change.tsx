@@ -1,6 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import {
+  deliveryStatus,
+  projectDeliveryFlow,
+  type DeliveryProgress,
+} from "../lib/delivery-progress";
+import { DeliverySteps } from "./delivery-steps";
 
 import {
   ACTIVE_CHANGE_REPLY,
@@ -16,20 +22,6 @@ import {
   useTransition,
   type SubmitEvent,
 } from "react";
-
-const steps = [
-  "Change request",
-  "Analysis",
-  "Your approval",
-  "Task creation",
-  "Developer agent",
-  "Pull request",
-  "Review",
-  "QA",
-  "Merge",
-  "Build",
-  "Release",
-] as const;
 
 type Draft = Extract<IntakeResponse, { draftToken: string }>;
 type Saved = Extract<IntakeResponse, { status: "saved" }>;
@@ -57,6 +49,9 @@ export function SuggestChange() {
   const composer = useRef<HTMLTextAreaElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
   const statusVersion = useRef(0);
+  const previousBoard = useRef<string | null>(null);
+  const trackedTask = useRef<string | undefined>(undefined);
+  const [progress, setProgress] = useState<DeliveryProgress | null>(null);
   const [availability, setAvailability] = useState<
     "checking" | "open" | "active" | "unavailable"
   >("checking");
@@ -77,29 +72,59 @@ export function SuggestChange() {
   const refreshAvailability = useCallback(async () => {
     const version = ++statusVersion.current;
     let next: "open" | "active" | "unavailable" = "unavailable";
+    let nextProgress: DeliveryProgress | null = null;
     try {
-      const response = await fetch("/api/change-requests", {
+      const previous = trackedTask.current;
+      const url = previous
+        ? `/api/change-requests?previous=${encodeURIComponent(previous)}`
+        : "/api/change-requests";
+      const response = await fetch(url, {
         cache: "no-store",
-        signal: AbortSignal.timeout(6000),
+        signal: AbortSignal.timeout(3500),
       });
-      const status = (await response.json()) as { active?: boolean };
-      if (response.ok && typeof status.active === "boolean")
+      const status = (await response.json()) as {
+        active?: boolean;
+        progress?: DeliveryProgress | null;
+      };
+      if (response.ok && typeof status.active === "boolean") {
         next = status.active ? "active" : "open";
+        nextProgress = status.progress ?? null;
+      }
     } catch {
       next = "unavailable";
     }
-    if (version === statusVersion.current) setAvailability(next);
-  }, []);
+    if (version !== statusVersion.current) return;
+    setAvailability(next);
+    if (next === "unavailable") return;
+    trackedTask.current = nextProgress?.taskId;
+    setProgress(nextProgress);
+    const returnedToWaiting =
+      next === "open" &&
+      previousBoard.current !== null &&
+      previousBoard.current !== "open";
+    if (returnedToWaiting) {
+      setSaved(null);
+      setApproval((previous) => (previous === "approved" ? null : previous));
+      setIntake(null);
+    }
+    const board = nextProgress ? JSON.stringify(nextProgress) : next;
+    if (previousBoard.current !== null && previousBoard.current !== board)
+      router.refresh();
+    previousBoard.current = board;
+  }, [router]);
 
   useEffect(() => {
-    void refreshAvailability();
+    const timer = window.setTimeout(() => void refreshAvailability(), 0);
+    return () => window.clearTimeout(timer);
   }, [refreshAvailability]);
 
   useEffect(() => {
-    if (availability !== "active") return;
-    const timer = window.setInterval(() => {
-      void refreshAvailability();
-    }, 10000);
+    const timer = window.setInterval(
+      () => {
+        if (document.visibilityState === "visible") void refreshAvailability();
+      },
+      availability === "active" ? 4000 : 12000,
+    );
     return () => window.clearInterval(timer);
   }, [availability, refreshAvailability]);
 
@@ -173,6 +198,8 @@ export function SuggestChange() {
           );
         } else if (reply.status === "saved") {
           statusVersion.current++;
+          trackedTask.current = reply.taskId;
+          previousBoard.current = "active";
           setAvailability("active");
           setSaved(reply);
           setDraft(null);
@@ -241,25 +268,29 @@ export function SuggestChange() {
     assistantReply("Draft discarded. You can suggest a new change here.");
   }
 
-  const flowStatus = pending
-    ? showReview
-      ? "Saving your approved task"
-      : "Analyzing a change request"
-    : availability === "active" && !saved
-      ? "A change is in progress"
-      : availability === "checking" && !saved
-        ? "Checking for an active change"
-        : availability === "unavailable" && !saved
-          ? "Change request intake is unavailable"
-          : saved
-            ? saved.readiness === "ai-ready"
-              ? "Ready for the Dev Agent"
-              : "Waiting for engineer approval"
-            : draft
-              ? "Waiting for your approval"
-              : conversationToken
-                ? "Waiting for more details"
-                : "Waiting for a change request";
+  const flow = projectDeliveryFlow({
+    progress,
+    fallback: saved
+      ? saved.readiness === "ai-ready"
+        ? "ready"
+        : "engineer"
+      : "waiting",
+    saving: pending && showReview,
+    analyzing: pending && !showReview,
+    conversation: Boolean(conversationToken),
+    draft: Boolean(draft),
+    analysis: intake,
+    approval,
+  });
+  const flowStatus = deliveryStatus({
+    progress,
+    developer: flow["Developer agent"].detail,
+    availability,
+    analyzing: pending && !showReview,
+    saving: pending && showReview,
+    hasDraft: Boolean(draft),
+    hasConversation: Boolean(conversationToken),
+  });
 
   return (
     <>
@@ -274,6 +305,10 @@ export function SuggestChange() {
             type="button"
             disabled={pending}
             onClick={() => {
+              if (progress?.stage === "Released") {
+                trackedTask.current = undefined;
+                setProgress(null);
+              }
               setAvailability((current) =>
                 current === "active" ? current : "checking",
               );
@@ -297,50 +332,10 @@ export function SuggestChange() {
                     : "Suggest a change"}
           </button>
         </header>
-        <ol aria-label="Software delivery steps">
-          {steps.map((step) => {
-            let detail = "Pending";
-            if (step === "Change request")
-              detail =
-                pending || intake || conversationToken ? "Received" : "Waiting";
-            if (step === "Analysis")
-              detail =
-                pending && !showReview
-                  ? "In progress"
-                  : (intake ??
-                    (conversationToken ? "Needs details" : "Pending"));
-            if (step === "Your approval") {
-              detail =
-                approval === "waiting"
-                  ? "Waiting"
-                  : approval === "approved"
-                    ? "Approved"
-                    : approval === "rejected"
-                      ? "Rejected"
-                      : "Pending";
-            }
-            if (step === "Task creation")
-              detail =
-                saved || availability === "active"
-                  ? "Saved"
-                  : pending && showReview
-                    ? "In progress"
-                    : "Pending";
-            if (step === "Developer agent" && saved)
-              detail =
-                saved.readiness === "ai-ready" ? "Ready" : "Engineer approval";
-            return (
-              <li
-                key={step}
-                data-status={detail}
-                aria-current={detail === "In progress" ? "step" : undefined}
-              >
-                <span>{step}</span>
-                <small>{detail}</small>
-              </li>
-            );
-          })}
-        </ol>
+        <DeliverySteps
+          progress={flow}
+          taskId={progress?.taskId ?? saved?.taskId}
+        />
       </section>
       <dialog
         className="change-dialog"

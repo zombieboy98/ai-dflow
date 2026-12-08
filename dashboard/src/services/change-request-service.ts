@@ -2,6 +2,7 @@ import type {
   AgentScope,
   ChangeRequestContext,
 } from "@ai-dflow/contracts/change-request";
+import type { DeliveryProgress } from "../lib/delivery-progress.ts";
 import { queryValue } from "./postgres.ts";
 
 export function getActiveChangeRequest() {
@@ -19,6 +20,29 @@ export function hasActiveTask() {
       sql<
         { value: boolean }[]
       >`select public.has_active_delivery_task() as value`,
+  );
+}
+
+export function getDeliveryProgress(previousTaskId: string | null) {
+  return queryValue(
+    (sql) => sql<{ value: DeliveryProgress | null }[]>`
+    select (
+      select jsonb_build_object(
+        'taskId', t.id, 'stage', t.stage, 'readiness', r.readiness,
+        'hasPullRequest', t.github_pr_number is not null, 'hasBuild', t.build_number is not null,
+        'dispatch', (
+          select case e.kind when 'developer-dispatched' then 'queued'
+            when 'development-failed' then 'run-failed' else 'failed' end
+          from delivery.workflow_events e where e.task_id = t.id
+            and e.kind in ('developer-dispatched', 'developer-dispatch-failed', 'development-failed')
+          order by e.id desc limit 1
+        )
+      )
+      from delivery.tasks t left join delivery.change_requests r on r.task_id = t.id
+      where t.active_slot = 1 or (t.id = ${previousTaskId}::uuid and t.stage = 'Released')
+      order by t.active_slot nulls last
+      limit 1
+    ) as value`,
   );
 }
 
