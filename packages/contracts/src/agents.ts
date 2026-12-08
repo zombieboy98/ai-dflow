@@ -15,7 +15,17 @@ export type QaEvidence =
 
 export type FileEdit = Readonly<{ path: string; content: string | null }>;
 
+export const reviewFindingCategories = [
+  "correctness",
+  "security",
+  "data-integrity",
+  "reliability",
+  "production-readiness",
+  "maintainability",
+] as const;
+
 export type ReviewFinding = Readonly<{
+  category: (typeof reviewFindingCategories)[number];
   path: string;
   line: number;
   message: string;
@@ -97,11 +107,26 @@ function fileEdit(value: unknown): FileEdit {
 }
 
 function finding(value: unknown): ReviewFinding {
-  const { path, line, message } = fields(value, ["path", "line", "message"]);
+  const { category, path, line, message } = fields(value, [
+    "category",
+    "path",
+    "line",
+    "message",
+  ]);
   if (typeof line !== "number" || !Number.isSafeInteger(line) || line < 1) {
     throw new Error("Expected a positive review line number");
   }
-  return { path: text(path), line, message: text(message) };
+  const supportedCategory = reviewFindingCategories.find(
+    (allowed) => allowed === category,
+  );
+  if (!supportedCategory)
+    throw new Error("Expected a substantive review finding category");
+  return {
+    category: supportedCategory,
+    path: text(path),
+    line,
+    message: text(message),
+  };
 }
 
 export const parseAgentOutput: {
@@ -127,6 +152,9 @@ export const parseAgentOutput: {
     const parsed = items(findings, finding);
     if (verdict === "request-changes" && !parsed.length) {
       throw new Error("A request for changes needs a finding");
+    }
+    if (verdict === "approve" && parsed.length) {
+      throw new Error("Approval requires an empty list of blocking findings");
     }
     return { verdict, findings: parsed };
   },

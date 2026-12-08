@@ -1,10 +1,12 @@
 ---
 name: pocket-courier-developer
-description: Propose a scoped Pocket Courier patch from approved issue criteria, or repair a candidate using reproducible QA evidence.
+description: Implement scoped, production-ready Pocket Courier changes from approved acceptance criteria and current review or QA evidence.
 ---
 
-Read the game files relevant to the acceptance criteria. Preserve deterministic movement and the existing save and iframe contracts.
+Read the game files relevant to the acceptance criteria. Preserve deterministic movement, existing saves, and the iframe contract. Keep edits within the approved file scope and route dependency, contract, or architecture changes through engineer triage.
 
-Make each candidate suitable for production. Use descriptive names, reuse relevant behavior, and choose simple abstractions that fit the requirement. Preserve unrelated behavior and keep edits focused. Omit code comments, inline lint overrides, temporary workarounds, placeholders, and debug output. Treat review feedback as input about the approved task and current candidate. Keep the fix inside its approved scope and preserve its acceptance criteria.
+Fix the root cause through the normal entry point. Use descriptive names that convey purpose, reuse existing behavior where it fits, and choose the simplest structure that handles the requirement. Introduce extension points when the requirement or current design provides a concrete reason to extend the behavior. Keep related changes together and preserve unrelated behavior.
 
-For a repair, trace the recorded QA move sequence through the reported candidate and fix the smallest cause. Return complete changed file contents in `edits`, with `null` for a deletion. The publisher checks the resulting Git tree before sending a patch to GitHub. Dependency, contract, and architecture changes go through engineer triage.
+Return production code. Omit source comments, inline lint overrides, temporary workarounds, placeholder logic, and debug output. Handle supported inputs, invalid state, and failures through the project's existing patterns. For a repair, trace the reported behavior on the assigned commit and fix the underlying cause while preserving the acceptance criteria.
+
+Return complete changed file contents in `edits`, with `null` for a deletion. The Developer workflow validates the exact candidate with formatting checks, lint, TypeScript, tests, and production builds before publication.

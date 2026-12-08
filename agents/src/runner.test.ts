@@ -307,12 +307,53 @@ void test("reviewer findings are limited to reviewed diff lines and cannot edit 
         Promise.resolve({
           verdict: "request-changes",
           findings: [
-            { path: "game/src/engine.ts", line: 12, message: "Fix this" },
+            {
+              category: "correctness",
+              path: "game/src/engine.ts",
+              line: 12,
+              message:
+                "When undo restores a pickup, also restore the parcel to its original tile.",
+            },
           ],
         }),
       { reviewLines: new Map([["game/src/engine.ts", new Set([7])]]) },
     ),
     /assigned diff/,
+  );
+});
+
+void test("review gates accept substantive findings and reject a lint-only category", async () => {
+  const finding = {
+    path: "game/src/engine.ts",
+    line: 7,
+    message:
+      "Undo after a pickup loses the parcel. Restore parcel position with the rest of the snapshot.",
+  };
+  const reviewLines = new Map([[finding.path, new Set([finding.line])]]);
+  const review = (
+    category: string,
+    verdict: "approve" | "request-changes" = "request-changes",
+  ) =>
+    runAgent(
+      "reviewer",
+      input,
+      () =>
+        Promise.resolve({
+          verdict,
+          findings: [{ ...finding, category }],
+        }),
+      { reviewLines },
+    );
+
+  const result = await review("correctness");
+  assert.equal(result.status, "completed");
+  assert.deepEqual(result.output.findings, [
+    { ...finding, category: "correctness" },
+  ]);
+  await assert.rejects(review("lint"), /substantive review finding category/);
+  await assert.rejects(
+    review("correctness", "approve"),
+    /empty list of blocking findings/,
   );
 });
 

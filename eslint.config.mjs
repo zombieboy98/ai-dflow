@@ -121,6 +121,9 @@ export default defineConfig([
   },
   {
     files: ["game/src/**/*.{js,mjs,cjs,ts,tsx}"],
-    rules: { "project/game-import-boundary": "error" },
+    rules: {
+      "project/game-import-boundary": "error",
+      "no-console": "error",
+    },
   },
 ]);

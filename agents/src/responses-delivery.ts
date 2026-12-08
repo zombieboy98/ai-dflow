@@ -1,4 +1,7 @@
-import type { AgentRole } from "@ai-dflow/contracts/agents";
+import {
+  reviewFindingCategories,
+  type AgentRole,
+} from "@ai-dflow/contracts/agents";
 import { asRecord } from "@ai-dflow/contracts/change-request";
 import type { ResponsesProvider } from "./responses-provider.ts";
 import type { AgentAdapter } from "./runner.ts";
@@ -35,6 +38,7 @@ const deliveryProfiles = {
       findings: {
         type: "array",
         items: objectSchema({
+          category: { type: "string", enum: reviewFindingCategories },
           path: text,
           line: { type: "integer" },
           message: text,
