@@ -11,7 +11,7 @@ import {
 } from "react";
 import type { TaskDetails } from "../services/task-board-service";
 import type { TaskHistoryEvent } from "../lib/task-history";
-import { ActorBadge } from "./actor-badge";
+import { ActorBadge, ActorIcon } from "./actor-badge";
 
 type TaskId = TaskDetails["id"];
 type OpenTask = (id: TaskId) => void;
@@ -62,7 +62,20 @@ function TaskTimeline({
       {events.map((event) => {
         const end = event.endedAt ?? (event.ongoing ? now : null);
         return (
-          <li key={event.id} className="history-event">
+          <li
+            key={event.id}
+            className="history-event"
+            data-completed={event.completed || undefined}
+          >
+            {event.completed ? (
+              <span
+                className="history-event-marker"
+                role="img"
+                aria-label="Completed"
+              >
+                <ActorIcon kind="done" />
+              </span>
+            ) : null}
             <div className="history-event-header">
               <strong>{event.title}</strong>
               <ActorBadge actor={event.actor} />

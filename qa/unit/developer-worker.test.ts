@@ -216,6 +216,10 @@ void test("task history measures intake and each recorded attempt without counti
   ];
   const history = taskHistory(events, time("01"), "Doing");
   assert.deepEqual(
+    history.map(({ completed }) => completed),
+    [false, true, false, true, false, true],
+  );
+  assert.deepEqual(
     history.map(({ id, actor, startedAt, endedAt, ongoing }) => [
       id,
       actor,

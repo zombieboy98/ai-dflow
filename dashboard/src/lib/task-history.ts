@@ -29,6 +29,7 @@ export type TaskHistoryEvent = Readonly<{
   actor: DeliveryActor;
   startedAt: string;
   endedAt: string | null;
+  completed: boolean;
   ongoing?: boolean;
   evidence?: Readonly<{ label: string; url: string }>;
 }>;
@@ -60,6 +61,20 @@ const eventTitles: Readonly<Record<string, string>> = {
   "code-review-started": "Code review started",
   "code-review-failed": "Code review failed",
 };
+
+const completedEvents = new Set([
+  "request-submitted",
+  "analysis-passed",
+  "requester-approved",
+  "task-created",
+  "engineering-approved",
+  "context-captured",
+  "ai-ready",
+  "draft-pr-opened",
+  "review-fixes-pushed",
+  "code-review-approved",
+  "task-released",
+]);
 
 const developmentEnds = new Set([
   "draft-pr-opened",
@@ -120,6 +135,7 @@ export function taskHistory(
       actor,
       startedAt: event.at,
       endedAt: null,
+      completed: completedEvents.has(event.kind),
       ...(evidence ? { evidence } : {}),
     };
     if (event.kind === "analysis-passed") {

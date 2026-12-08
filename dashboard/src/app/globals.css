@@ -282,6 +282,28 @@ dialog h3 {
   background: #8f6fa8;
 }
 
+.history-event[data-completed]::before {
+  display: none;
+}
+
+.history-event-marker {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-start: -9px;
+  display: inline-flex;
+  background: var(--paper);
+  border-radius: 50%;
+  color: #236750;
+}
+
+.history-event-marker circle {
+  fill: currentColor;
+}
+
+.history-event-marker path {
+  stroke: var(--paper);
+}
+
 .history-event-header,
 .history-event-time {
   display: flex;

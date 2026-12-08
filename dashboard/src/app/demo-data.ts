@@ -23,6 +23,7 @@ export const demoTasks: readonly TaskDetails[] = [
     history: sampleHistory([
       {
         title: "Approved to start",
+        completed: true,
         actor: "engineer",
         startedAt: "2026-12-08T09:12:00+08:00",
         endedAt: null,
@@ -30,6 +31,7 @@ export const demoTasks: readonly TaskDetails[] = [
       },
       {
         title: "Draft pull request opened",
+        completed: true,
         actor: "developer",
         startedAt: "2026-12-08T09:12:05+08:00",
         endedAt: "2026-12-08T09:14:26+08:00",
@@ -37,6 +39,7 @@ export const demoTasks: readonly TaskDetails[] = [
       },
       {
         title: "QA failed",
+        completed: false,
         actor: "tester",
         startedAt: "2026-12-08T09:15:12+08:00",
         endedAt: "2026-12-08T09:16:02+08:00",
@@ -45,6 +48,7 @@ export const demoTasks: readonly TaskDetails[] = [
       },
       {
         title: "Fix pushed",
+        completed: true,
         actor: "developer",
         startedAt: "2026-12-08T09:17:05+08:00",
         endedAt: "2026-12-08T09:19:12+08:00",
@@ -53,6 +57,7 @@ export const demoTasks: readonly TaskDetails[] = [
       },
       {
         title: "QA passed and review approved",
+        completed: true,
         actor: "reviewer",
         startedAt: "2026-12-08T09:20:02+08:00",
         endedAt: "2026-12-08T09:21:49+08:00",
@@ -61,6 +66,7 @@ export const demoTasks: readonly TaskDetails[] = [
       },
       {
         title: "Release verified",
+        completed: true,
         actor: "system",
         startedAt: "2026-12-08T09:25:00+08:00",
         endedAt: "2026-12-08T09:25:12+08:00",
@@ -78,6 +84,7 @@ export const demoTasks: readonly TaskDetails[] = [
     history: sampleHistory([
       {
         title: "Waiting for an engineer",
+        completed: false,
         actor: "system",
         startedAt: "2026-12-08T09:32:00+08:00",
         endedAt: null,

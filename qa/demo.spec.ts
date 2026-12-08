@@ -65,7 +65,17 @@ test("opens sample history and exposes the blocked approval", async ({
   await expect(events.getByRole("listitem").last()).toContainText(
     "Approved to start",
   );
+  const release = events
+    .getByRole("listitem")
+    .filter({ hasText: "Release verified" });
+  const completed = release.getByRole("img", { name: "Completed" });
+  await expect(completed).toBeVisible();
+  await expect(completed.locator("circle")).toHaveCSS(
+    "fill",
+    "rgb(35, 103, 80)",
+  );
   const failed = events.getByRole("listitem").filter({ hasText: "QA failed" });
+  await expect(failed.getByRole("img", { name: "Completed" })).toHaveCount(0);
   await expect(failed).toContainText("QA bot");
   await expect(failed).toContainText("Duration 50s");
   await expect(failed.locator("time")).toHaveAttribute(
