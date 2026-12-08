@@ -68,6 +68,11 @@ function TaskTimeline({
               <ActorBadge actor={event.actor} />
             </div>
             <p>{event.detail}</p>
+            {event.evidence ? (
+              <a className="history-evidence" href={event.evidence.url}>
+                {event.evidence.label}
+              </a>
+            ) : null}
             <div className="history-event-time">
               <time dateTime={event.startedAt}>
                 {end !== null || event.ongoing === false

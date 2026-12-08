@@ -24,17 +24,7 @@ export async function dispatchDeveloperTask(taskId: string) {
       ) as value`,
     );
     if (!eligible) return;
-    const appId = process.env["DEV_DISPATCH_APP_ID"]?.trim();
-    const installationId = process.env["DEV_DISPATCH_INSTALLATION_ID"]?.trim();
-    const privateKey = process.env["DEV_DISPATCH_PRIVATE_KEY"]?.trim();
-    if (!appId || !installationId || !privateKey) {
-      throw new Error("Developer dispatch credentials are missing");
-    }
-    await requestDeveloperWorkflow(repository, taskId, {
-      appId,
-      installationId,
-      privateKey,
-    });
+    await requestDeveloperWorkflow(repository, taskId, dispatchCredentials());
   } catch (error) {
     console.error(
       "Developer workflow dispatch failed",
@@ -50,9 +40,48 @@ export async function dispatchDeveloperTask(taskId: string) {
   });
 }
 
-export async function requestDeveloperWorkflow(
+function dispatchCredentials() {
+  const appId = process.env["DEV_DISPATCH_APP_ID"]?.trim();
+  const installationId = process.env["DEV_DISPATCH_INSTALLATION_ID"]?.trim();
+  const privateKey = process.env["DEV_DISPATCH_PRIVATE_KEY"]?.trim();
+  if (!appId || !installationId || !privateKey) {
+    throw new Error("Workflow dispatch credentials are missing");
+  }
+  return { appId, installationId, privateKey };
+}
+
+export function requestDeveloperWorkflow(
   repository: string,
   taskId: string,
+  credentials: Parameters<typeof requestInstallationToken>[1],
+  send: typeof fetch = fetch,
+) {
+  return dispatchWorkflow(
+    repository,
+    "developer.yml",
+    { task_id: taskId },
+    credentials,
+    send,
+  );
+}
+
+export function requestCodeReviewWorkflow(
+  repository: string,
+  taskId: string,
+  head: string,
+) {
+  return dispatchWorkflow(
+    repository,
+    "code-reviewer.yml",
+    { task_id: taskId, head },
+    dispatchCredentials(),
+  );
+}
+
+async function dispatchWorkflow(
+  repository: string,
+  workflow: "developer.yml" | "code-reviewer.yml",
+  inputs: Readonly<Record<string, string>>,
   credentials: Parameters<typeof requestInstallationToken>[1],
   send: typeof fetch = fetch,
 ) {
@@ -63,9 +92,9 @@ export async function requestDeveloperWorkflow(
     send,
   );
   await githubRequest(
-    `repos/${repository}/actions/workflows/developer.yml/dispatches`,
+    `repos/${repository}/actions/workflows/${workflow}/dispatches`,
     token,
-    { ref: "main", inputs: { task_id: taskId } },
+    { ref: "main", inputs },
     send,
   );
 }

@@ -65,6 +65,11 @@ export function SuggestChange() {
   const [intake, setIntake] = useState<
     "Accepted" | "Engineer review" | "Rejected" | null
   >(null);
+  const [retryingReview, setRetryingReview] = useState(false);
+  const [reviewRetryMessage, setReviewRetryMessage] = useState<{
+    head: string;
+    message: string;
+  } | null>(null);
   const [pending, startTransition] = useTransition();
 
   const blocked = availability !== "open";
@@ -268,6 +273,40 @@ export function SuggestChange() {
     assistantReply("Draft discarded. You can suggest a new change here.");
   }
 
+  const retryTarget = progress?.codeReview;
+  const showRetryMessage =
+    reviewRetryMessage &&
+    retryTarget?.head === reviewRetryMessage.head &&
+    (retryTarget.status === "waiting" ||
+      retryTarget.status === "failed" ||
+      retryTarget.status === "queued");
+  async function retryCodeReview() {
+    if (!progress || !retryTarget?.canRetry || retryingReview) return;
+    const { taskId } = progress;
+    const { head } = retryTarget;
+    setRetryingReview(true);
+    setReviewRetryMessage(null);
+    try {
+      const response = await fetch(
+        `/api/tasks/${encodeURIComponent(taskId)}/code-review?head=${encodeURIComponent(head)}`,
+        {
+          method: "POST",
+          signal: AbortSignal.timeout(12000),
+        },
+      );
+      const body = (await response.json()) as { message: string };
+      setReviewRetryMessage({ head, message: body.message });
+    } catch {
+      setReviewRetryMessage({
+        head,
+        message: "Could not queue code review. Check its status and try again.",
+      });
+    } finally {
+      await refreshAvailability();
+      setRetryingReview(false);
+    }
+  }
+
   const flow = projectDeliveryFlow({
     progress,
     fallback: saved
@@ -335,7 +374,16 @@ export function SuggestChange() {
         <DeliverySteps
           progress={flow}
           taskId={progress?.taskId ?? saved?.taskId}
+          retryReview={
+            retryTarget?.canRetry ? () => void retryCodeReview() : undefined
+          }
+          retrying={retryingReview}
         />
+        {showRetryMessage ? (
+          <p className="flow-retry-message" role="status">
+            {reviewRetryMessage.message}
+          </p>
+        ) : null}
       </section>
       <dialog
         className="change-dialog"

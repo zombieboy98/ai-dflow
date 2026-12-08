@@ -71,11 +71,15 @@ jobs:
       - run: npm install --global pnpm@10.34.9
       - run: pnpm install --frozen-lockfile
       - run: node scripts/developer-worker.ts validate
-      - run: pnpm check
+      - name: Check formatting, lint, types, tests, and production builds
+        run: pnpm check
 
   publish:
     if: always() && needs.prepare.result == 'success'
     needs: [prepare, validate]
+    outputs:
+      task_id: ${{ steps.publish.outputs.task_id }}
+      head: ${{ steps.publish.outputs.head }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -97,7 +101,8 @@ jobs:
         run: node scripts/developer-worker.ts release
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      - if: needs.validate.result == 'success'
+      - id: publish
+        if: needs.validate.result == 'success'
         run: node scripts/developer-worker.ts publish
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -105,3 +110,17 @@ jobs:
           DEV_APP_INSTALLATION_ID: ${{ vars.DEV_APP_INSTALLATION_ID }}
           DEV_APP_PRIVATE_KEY: ${{ secrets.DEV_APP_PRIVATE_KEY }}
           ENGINEER_LOGINS: ${{ vars.ENGINEER_LOGINS }}
+
+  review:
+    needs: publish
+    if: needs.publish.outputs.head != ''
+    uses: ./.github/workflows/code-reviewer.yml
+    permissions:
+      contents: read
+      pull-requests: write
+    with:
+      task_id: ${{ needs.publish.outputs.task_id }}
+      head: ${{ needs.publish.outputs.head }}
+    secrets:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      OPEN_ROUTER_KEY: ${{ secrets.OPEN_ROUTER_KEY }}

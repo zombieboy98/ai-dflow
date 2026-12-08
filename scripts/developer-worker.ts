@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { parseTrackedChangeRequest } from "@ai-dflow/contracts/change-request";
 import { assertApprovedTask } from "@ai-dflow/workflow/delivery";
@@ -373,6 +373,12 @@ async function main() {
     case "publish":
       try {
         await publish(candidate);
+        const output = process.env["GITHUB_OUTPUT"];
+        if (output)
+          await appendFile(
+            output,
+            `task_id=${candidate.approval.taskId}\nhead=${candidate.head}\n`,
+          );
       } catch (error) {
         await releaseDeveloperRun(candidate.approval.taskId, runId);
         throw error;

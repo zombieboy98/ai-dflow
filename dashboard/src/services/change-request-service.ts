@@ -3,6 +3,7 @@ import type {
   ChangeRequestContext,
 } from "@ai-dflow/contracts/change-request";
 import type { DeliveryProgress } from "../lib/delivery-progress.ts";
+import { readCodeReviewState } from "./code-review-service.ts";
 import { queryValue } from "./postgres.ts";
 
 export function getActiveChangeRequest() {
@@ -23,13 +24,16 @@ export function hasActiveTask() {
   );
 }
 
-export function getDeliveryProgress(previousTaskId: string | null) {
-  return queryValue(
-    (sql) => sql<{ value: DeliveryProgress | null }[]>`
+export async function getDeliveryProgress(previousTaskId: string | null) {
+  const progress = await queryValue(
+    (sql) => sql<
+      { value: (DeliveryProgress & { head: string | null }) | null }[]
+    >`
     select (
       select jsonb_build_object(
         'taskId', t.id, 'stage', t.stage, 'readiness', r.readiness,
         'hasPullRequest', t.github_pr_number is not null, 'hasBuild', t.build_number is not null,
+        'head', t.head_sha,
         'dispatch', (
           select case e.kind when 'developer-dispatched' then 'queued'
             when 'development-failed' then 'run-failed' else 'failed' end
@@ -44,6 +48,13 @@ export function getDeliveryProgress(previousTaskId: string | null) {
       limit 1
     ) as value`,
   );
+  if (!progress) return null;
+  const { head, ...delivery } = progress;
+  const codeReview =
+    delivery.stage === "Review" && head
+      ? await readCodeReviewState(delivery.taskId, head)
+      : null;
+  return { ...delivery, codeReview };
 }
 
 export function createTask(

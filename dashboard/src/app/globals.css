@@ -595,3 +595,25 @@ dialog h3 {
 .engineer-request h3 {
   margin-block: 4px 8px;
 }
+
+.history-evidence {
+  justify-self: start;
+  font-size: 0.85rem;
+}
+
+.delivery-flow li:has(.flow-retry) {
+  display: flex;
+  flex-direction: column;
+}
+
+.delivery-flow .flow-retry {
+  margin: 0 6px 6px;
+  padding: 4px;
+  font-size: 0.72rem;
+}
+
+.flow-retry-message {
+  margin-block: 8px 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}

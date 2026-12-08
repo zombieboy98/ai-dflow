@@ -44,12 +44,12 @@ The role runner loads one skill from `agents/skills/` into each request. The Typ
 | Role      | Allowed work                                                                            | Enforced limits                                                                                                                              |
 | --------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | Developer | Read eligible game files at the assigned commit and return proposed file edits          | The broker accepts edits only to the specific game files in the approved scope. The publisher checks the resulting Git paths and file modes. |
-| Reviewer  | Read the assigned diff and eligible game files, then return a verdict and line findings | Findings must use valid lines in the diff. The broker accepts the verdict and findings fields only.                                          |
+| Reviewer  | Read the assigned diff and eligible game files, then return a verdict and line findings | Findings must use a supported substantive category and cite changed lines. The broker accepts the verdict and findings fields only.          |
 | QA        | Read Playwright evidence for the assigned candidate and propose a test plan             | The observation tool is bound to the assigned head. The trusted harness owns the test outcome.                                               |
 
 The role tool list excludes shell, credential, GitHub write, and deployment access. The merge gate requires current issue approval, a review approval, passing QA, and required checks at the same head. A reproduced failure can trigger two repairs. Infrastructure errors go to CI retry and leave the repair budget intact.
 
-The local walkthrough uses real Chromium tests with routed candidate assets. The default run uses deterministic adapters. The optional model run sends approved game source, the candidate diff, or browser evidence to its corresponding role in a single structured Responses request. The trusted Chromium result remains the QA gate. Hosted QA and reviewer dispatch are separate integration work.
+The local walkthrough uses real Chromium tests with routed candidate assets. The default run uses deterministic adapters. The optional model run sends approved game source, the candidate diff, or browser evidence to its corresponding role in a single structured Responses request. The trusted Chromium result remains the QA gate. Hosted QA remains separate integration work.
 
 ## Run the Developer Agent
 
@@ -60,11 +60,19 @@ The local walkthrough uses real Chromium tests with routed candidate assets. The
 5. Approve an eligible draft in the dashboard, or mark an engineer-approved task **AI Ready**. The dashboard saves the task before asking GitHub to run the workflow for that exact task ID. The worker claims the task, generates a candidate, validates it, and records the draft PR in **Review**. If dispatch fails, the task stays saved and the delivery flow shows the failure. Use **Actions → Developer Agent → Run workflow** on `main` with both inputs blank to pick up the active eligible task manually.
 6. To request a fix, an engineer on the `ENGINEER_LOGINS` list submits a **Request changes** review on the linked PR's current commit. Use the numeric review ID from the review link's `#pullrequestreview-…` anchor as the workflow's `review_id` input. The worker validates the review and updates the same PR. Feedback that expands the approved file scope requires engineer handling.
 
-The candidate code runs in its own validation job without database, model, or App credentials. The publishing job recreates and verifies the exact commit without running its code. The App token is scoped to the demo repository. The worker publishes to `agent/<task-id>` and stops at review.
+The candidate code runs in its own validation job without database, model, or App credentials. Every candidate, including a review fix, must pass `pnpm check` before publishing. That command checks formatting, lint, TypeScript, tests, and production builds. ESLint enforces the source-comment and inline-override rules for JavaScript and TypeScript and rejects console calls in game code. The read-only Reviewer focuses on behavioral correctness, security, data integrity, reliability, and concrete production or maintainability risks. The publishing job recreates and verifies the exact commit without running its code. The App token is scoped to the demo repository. The worker publishes to `agent/<task-id>` and hands the recorded commit to Code Reviewer.
 
 A generation or validation failure releases the task for another manual run. If a run is interrupted before publishing, rerun it or start a new run after the 40-minute claim expires. If a publishing attempt fails after the commit is pinned, use **Re-run failed jobs** on the same run within seven days so the publisher can recover the original candidate and resume safely.
 
 The delivery flow shows **Idle** until there is work for a step. A saved task awaiting the developer or code reviewer shows **Pending**. Open a pending step or a taskboard card to see the same task timeline, newest event first. Durations use recorded start and end times for intake and developer attempts. Intake elapsed time includes time spent gathering clarification. Single-timestamp events appear as milestones.
+
+## Run Code Reviewer
+
+Apply [Code Reviewer SQL](../supabase/setup/code_reviewer.sql) after the Developer worker SQL to enable hosted code review and retries. The workflow reuses the repository's `DATABASE_URL` and `OPEN_ROUTER_KEY` secrets and the dashboard's existing dispatch App.
+
+Successful Developer publication starts Code Reviewer for the exact PR commit. The analysis job reads the diff and uses a read-only GitHub token. A separate publishing job posts the verdict and findings as a GitHub review comment. Task history links to the exact review, the draft PR, and the review workflow. Engineer approval and hosted QA retain their own gates.
+
+**Retry code review** appears if the reviewer has not claimed the commit after 60 seconds, if a queued or failed attempt has aged 60 seconds, or if a running claim expires after 15 minutes. The database reserves the retry for the current task and commit and accepts only one live review claim. Completed reviews stay attached to their commit. A new published fix starts a fresh review.
 
 ## Enforce the patch boundary
 

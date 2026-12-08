@@ -8,9 +8,13 @@ import { useTaskDetails } from "./task-details-dialog";
 export function DeliverySteps({
   progress,
   taskId,
+  retryReview,
+  retrying,
 }: Readonly<{
   progress: ReturnType<typeof projectDeliveryFlow>;
   taskId: string | undefined;
+  retryReview: (() => void) | undefined;
+  retrying: boolean;
 }>) {
   const openTask = useTaskDetails();
   return (
@@ -37,7 +41,9 @@ export function DeliverySteps({
             data-state={step.state}
             aria-current={active ? "step" : undefined}
           >
-            {active && taskId ? (
+            {(active ||
+              (label === "Code review" && step.state === "complete")) &&
+            taskId ? (
               <button
                 className="flow-step-button"
                 type="button"
@@ -49,6 +55,16 @@ export function DeliverySteps({
             ) : (
               <div className="flow-step-content">{content}</div>
             )}
+            {label === "Code review" && retryReview ? (
+              <button
+                type="button"
+                className="button flow-retry"
+                disabled={retrying}
+                onClick={retryReview}
+              >
+                {retrying ? "Queuing…" : "Retry code review"}
+              </button>
+            ) : null}
           </li>
         );
       })}

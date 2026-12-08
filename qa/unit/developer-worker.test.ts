@@ -1,3 +1,4 @@
+import { publishReview } from "../../scripts/reviewer/review.ts";
 import {
   taskHistory,
   type RecordedTaskEvent,
@@ -199,4 +200,101 @@ void test("task history measures intake and each recorded attempt without counti
       ["02", "analyst", time("01"), time("02"), undefined],
     ],
   );
+});
+
+void test("review publishing uses a commit-specific comment and reuses its verification link after retry", async () => {
+  const target = { taskId, head, pr: 7 };
+  const pull = "repos/example/game/pulls/7";
+  const existing: object[] = [];
+  let writes = 0;
+  const api = (path: string, method = "GET", body?: object) => {
+    if (method === "GET") return Promise.resolve(existing);
+    writes++;
+    assert.equal(path, pull + "/reviews");
+    assert.equal(method, "POST");
+    assert.ok(body && "body" in body);
+    assert.deepEqual(body, {
+      event: "COMMENT",
+      commit_id: head,
+      body: `AI-DFlow code review for ${taskId} at ${head}\napprove\n\nNo blocking findings.`,
+    });
+    const created = {
+      id: 80,
+      commit_id: head,
+      state: "COMMENTED",
+      body: body.body,
+      user: { login: "github-actions[bot]" },
+    };
+    existing.push(created);
+    return Promise.resolve(created);
+  };
+  assert.deepEqual(
+    await publishReview(api, pull, target, {
+      verdict: "approve",
+      findings: [],
+    }),
+    { id: 80, verdict: "approve" },
+  );
+  assert.deepEqual(
+    await publishReview(api, pull, target, {
+      verdict: "approve",
+      findings: [],
+    }),
+    { id: 80, verdict: "approve" },
+  );
+  assert.equal(writes, 1);
+});
+
+void test("history links to the actual pull request and exact code review", () => {
+  const started = "2026-12-08T09:01:00Z";
+  const reviewed = "2026-12-08T09:02:00Z";
+  const pull = "https://github.com/example/game/pull/7";
+  const review = pull + "#pullrequestreview-80";
+  const history = taskHistory(
+    [
+      {
+        id: "3",
+        kind: "code-review-approved",
+        actor: "reviewer",
+        detail: "Approved",
+        at: reviewed,
+        evidenceUrl: review,
+      },
+      {
+        id: "2",
+        kind: "code-review-started",
+        actor: "reviewer",
+        detail: "Started",
+        at: started,
+      },
+      {
+        id: "1",
+        kind: "draft-pr-opened",
+        actor: "developer",
+        detail: "Opened",
+        at: started,
+        evidenceUrl: pull,
+      },
+      {
+        id: "0",
+        kind: "request-submitted",
+        actor: "visitor",
+        detail: "Created",
+        at: started,
+        evidenceUrl: "javascript:alert(1)",
+      },
+    ],
+    started,
+    "Review",
+  );
+  assert.deepEqual(history[0]?.evidence, {
+    label: "View code review",
+    url: review,
+  });
+  assert.equal(history[1]?.endedAt, reviewed);
+  assert.deepEqual(history[2]?.evidence, {
+    label: "View pull request",
+    url: pull,
+  });
+  assert.equal(history[3]?.evidence, undefined);
 });

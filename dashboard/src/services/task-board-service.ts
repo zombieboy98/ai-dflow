@@ -74,7 +74,7 @@ export async function readTaskDetails(id: string): Promise<TaskDetails | null> {
       cross join lateral (
         select jsonb_agg(jsonb_build_object(
           'id', event.id::text, 'kind', event.kind, 'actor', event.actor,
-          'detail', event.summary, 'at', event.occurred_at
+          'detail', event.summary, 'at', event.occurred_at, 'evidenceUrl', event.evidence_url
         ) order by event.occurred_at desc, event.id desc) as events
         from public.change_request_history_events event
         where event.task_id = request.task_id

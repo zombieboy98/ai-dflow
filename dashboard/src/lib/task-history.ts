@@ -19,6 +19,7 @@ export type RecordedTaskEvent = Readonly<{
   actor: EventActor;
   detail: string;
   at: string;
+  evidenceUrl?: string | null;
 }>;
 
 export type TaskHistoryEvent = Readonly<{
@@ -29,6 +30,7 @@ export type TaskHistoryEvent = Readonly<{
   startedAt: string;
   endedAt: string | null;
   ongoing?: boolean;
+  evidence?: Readonly<{ label: string; url: string }>;
 }>;
 
 const eventActors: Readonly<Record<EventActor, DeliveryActor>> = {
@@ -52,6 +54,11 @@ const eventTitles: Readonly<Record<string, string>> = {
   "development-started": "Development started",
   "draft-pr-opened": "Draft pull request opened",
   "review-fixes-pushed": "Review fixes pushed",
+  "code-review-approved": "Code review approved",
+  "code-review-changes-requested": "Code review requested changes",
+  "code-review-queued": "Code review queued",
+  "code-review-started": "Code review started",
+  "code-review-failed": "Code review failed",
 };
 
 const developmentEnds = new Set([
@@ -60,12 +67,36 @@ const developmentEnds = new Set([
   "development-failed",
 ]);
 
+const reviewEnds = new Set([
+  "code-review-approved",
+  "code-review-changes-requested",
+  "code-review-failed",
+]);
+
+function verificationLink(event: RecordedTaskEvent) {
+  if (!event.evidenceUrl) return undefined;
+  const url = URL.parse(event.evidenceUrl);
+  if (!url || url.protocol !== "https:" || url.username || url.password)
+    return undefined;
+  const label = url.hash.startsWith("#pullrequestreview-")
+    ? "View code review"
+    : event.kind === "draft-pr-opened" || event.kind === "review-fixes-pushed"
+      ? "View pull request"
+      : url.pathname.includes("/actions/runs/")
+        ? "View workflow run"
+        : event.actor === "qa"
+          ? "View QA evidence"
+          : "View evidence";
+  return { label, url: url.href };
+}
+
 export function taskHistory(
   newestFirst: readonly RecordedTaskEvent[],
   submittedAt: string,
   stage: Stage,
 ): TaskHistoryEvent[] {
   let nextDeveloperBoundary: RecordedTaskEvent | undefined;
+  let nextReviewBoundary: RecordedTaskEvent | undefined;
   return newestFirst.map((event) => {
     const title =
       eventTitles[event.kind] ??
@@ -81,6 +112,7 @@ export function taskHistory(
       ].includes(event.kind)
         ? "developer"
         : eventActors[event.actor];
+    const evidence = verificationLink(event);
     const base = {
       id: event.id,
       title,
@@ -88,9 +120,18 @@ export function taskHistory(
       actor,
       startedAt: event.at,
       endedAt: null,
+      ...(evidence ? { evidence } : {}),
     };
     if (event.kind === "analysis-passed") {
       return { ...base, startedAt: submittedAt, endedAt: event.at };
+    }
+    if (reviewEnds.has(event.kind)) nextReviewBoundary = event;
+    if (event.kind === "code-review-started") {
+      const next = nextReviewBoundary;
+      nextReviewBoundary = event;
+      if (next && reviewEnds.has(next.kind))
+        return { ...base, endedAt: next.at };
+      return base;
     }
     if (developmentEnds.has(event.kind)) nextDeveloperBoundary = event;
     if (event.kind !== "development-started") return base;

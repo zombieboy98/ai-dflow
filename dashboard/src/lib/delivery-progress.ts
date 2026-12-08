@@ -1,11 +1,24 @@
 import type { RequestReadiness } from "@ai-dflow/contracts/change-request";
 import type { Stage } from "@ai-dflow/workflow/policy";
 
+export type CodeReviewProgress = Readonly<{
+  head: string;
+  status:
+    | "waiting"
+    | "queued"
+    | "running"
+    | "failed"
+    | "approved"
+    | "changes-requested";
+  canRetry: boolean;
+}>;
+
 export type DeliveryProgress = Readonly<{
   taskId: string;
   stage: Stage;
   readiness: RequestReadiness | null;
   hasPullRequest: boolean;
+  codeReview?: CodeReviewProgress | null;
   hasBuild: boolean;
   dispatch: "queued" | "failed" | "run-failed" | null;
 }>;
@@ -39,6 +52,23 @@ function pickupStep(dispatch: DeliveryProgress["dispatch"] | undefined): Step {
   if (dispatch === "failed") return attention("Dispatch failed");
   if (dispatch === "run-failed") return attention("Run failed");
   return pending(dispatch === "queued" ? "Pending · Queued" : "Pending");
+}
+
+function codeReviewStep(progress: CodeReviewProgress | null | undefined): Step {
+  switch (progress?.status) {
+    case "queued":
+      return pending("Pending · Queued");
+    case "running":
+      return current("In progress");
+    case "failed":
+      return attention("Retry needed");
+    case "approved":
+      return complete("Approved");
+    case "changes-requested":
+      return attention("Changes requested");
+    default:
+      return pending();
+  }
 }
 
 export function projectDeliveryFlow(
@@ -116,7 +146,7 @@ export function projectDeliveryFlow(
     "Code review": pastReview
       ? complete("Completed")
       : stage === "Review"
-        ? pending()
+        ? codeReviewStep(progress?.codeReview)
         : idle,
     QA:
       deploying || released
@@ -174,7 +204,20 @@ export function deliveryStatus({
     case "Released":
       return "Change released. Waiting for a change request";
     case "Review":
-      return "Pull request ready for code review";
+      switch (progress.codeReview?.status) {
+        case "running":
+          return "Code review is in progress";
+        case "queued":
+          return "Code review is queued";
+        case "failed":
+          return "Code review is waiting for a retry";
+        case "approved":
+          return "Code review approved";
+        case "changes-requested":
+          return "Code review requested changes";
+        default:
+          return "Pull request ready for code review";
+      }
     case "Testing":
       return "QA is in progress";
     case "Deploying":

@@ -366,3 +366,102 @@ test("shows queued, working, and completed developer steps as the task advances"
       .locator(".flow-check"),
   ).toBeVisible();
 });
+
+test("retries a stalled code review and opens verification links in its history", async ({
+  page,
+}) => {
+  const taskId = "d39c3ae9-f55a-4cd6-b842-815bc8fd0b1e";
+  const head = "a".repeat(40);
+  const pull = "https://github.com/example/game/pull/7";
+  let state = "waiting";
+  let canRetry = false;
+  await page.route("**/api/tasks/" + taskId, (route) =>
+    route.fulfill({
+      json: {
+        id: taskId,
+        title: "Change the delivery dot",
+        stage: "Review",
+        readiness: "AI Ready",
+        criteria: [],
+        pullRequestUrl: pull,
+        history: [
+          {
+            id: "3",
+            title: "Code review approved",
+            actor: "reviewer",
+            detail: "No blocking findings.",
+            startedAt: "2026-12-08T09:02:00Z",
+            endedAt: null,
+            evidence: {
+              label: "View code review",
+              url: pull + "#pullrequestreview-80",
+            },
+          },
+          {
+            id: "2",
+            title: "Draft pull request opened",
+            actor: "developer",
+            detail: "Draft published.",
+            startedAt: "2026-12-08T09:00:00Z",
+            endedAt: null,
+            evidence: { label: "View pull request", url: pull },
+          },
+        ],
+      },
+    }),
+  );
+  await page.route(/\/api\/change-requests(?:\?.*)?$/, (route) =>
+    route.fulfill({
+      json: {
+        active: true,
+        progress: {
+          taskId,
+          stage: "Review",
+          readiness: "ai-ready",
+          hasPullRequest: true,
+          hasBuild: false,
+          dispatch: "queued",
+          codeReview: { head, status: state, canRetry },
+        },
+      },
+    }),
+  );
+  await page.route(
+    "**/api/tasks/" + taskId + "/code-review?head=" + head,
+    (route) => {
+      expect(route.request().method()).toBe("POST");
+      state = "queued";
+      canRetry = false;
+      return route.fulfill({
+        status: 202,
+        json: { message: "Code review queued." },
+      });
+    },
+  );
+  await page.goto("/");
+  const flow = page.getByRole("region", { name: "Delivery flow" });
+  await expect(
+    flow.getByText("Pull request ready for code review"),
+  ).toBeVisible();
+  const retry = flow.getByRole("button", { name: "Retry code review" });
+  await expect(retry).toHaveCount(0);
+
+  canRetry = true;
+  await expect(retry).toBeVisible({ timeout: 7000 });
+  await retry.click();
+  await expect(flow.getByText("Code review queued.")).toBeVisible();
+  await expect(retry).toHaveCount(0);
+
+  state = "approved";
+  await expect(
+    flow.getByText("Code review approved", { exact: true }),
+  ).toBeVisible({ timeout: 7000 });
+  await flow.getByRole("button", { name: /Code review.*Approved/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Change the delivery dot" });
+  await expect(
+    dialog.getByRole("link", { name: "View code review" }),
+  ).toHaveAttribute("href", pull + "#pullrequestreview-80");
+  await expect(
+    dialog.getByRole("link", { name: "View pull request" }),
+  ).toHaveAttribute("href", pull);
+});
