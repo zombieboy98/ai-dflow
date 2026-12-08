@@ -1,21 +1,22 @@
 "use client";
 
 import {
-  changeRequestKinds,
-  changeRequestLimits,
-  type IntakeAssessment,
+  changeChatMessageLimit,
+  DECLINED_CHANGE_REPLY,
   type IntakeResponse,
 } from "@ai-dflow/contracts/intake";
-import { useRef, useState, useTransition, type SubmitEvent } from "react";
-
-const networkError: IntakeResponse = {
-  status: "error",
-  message: "The change request could not be checked. Try again in a moment.",
-};
+import {
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+  type SubmitEvent,
+} from "react";
 
 const steps = [
   "Change request",
   "Analysis",
+  "Your approval",
   "Task creation",
   "Developer agent",
   "Pull request",
@@ -26,20 +27,81 @@ const steps = [
   "Release",
 ] as const;
 
+type Draft = Extract<IntakeResponse, { draftToken: string }>;
+type Saved = Extract<IntakeResponse, { status: "saved" }>;
+type Approval = "waiting" | "approved" | "rejected";
+type ChatEntry = Readonly<{ speaker: "You" | "Assistant"; text: string }>;
+type ChatAction =
+  | Readonly<{ action: "chat"; message: string; conversationToken?: string }>
+  | Readonly<{
+      action: "revise";
+      draftToken: string;
+      message: string;
+      conversationToken?: string;
+    }>
+  | Readonly<{ action: "confirm"; draftToken: string }>;
+
+const greeting: ChatEntry = {
+  speaker: "Assistant",
+  text: "What would you like to change in Pocket Courier? Tell me what should happen or describe a bug you found.",
+};
+
 export function SuggestChange() {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [result, setResult] = useState<IntakeResponse | null>(null);
-  const [lastAssessment, setLastAssessment] = useState<IntakeAssessment | null>(
-    null,
-  );
+  const heading = useRef<HTMLHeadingElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const transcript = useRef<HTMLDivElement>(null);
+  const [messages, setMessages] = useState<ChatEntry[]>([greeting]);
+  const [conversationToken, setConversationToken] = useState<string>();
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+  const [saved, setSaved] = useState<Saved | null>(null);
+  const [reviewFeedback, setReviewFeedback] = useState("");
+  const [approval, setApproval] = useState<Approval | null>(null);
+  const [intake, setIntake] = useState<
+    "Accepted" | "Engineer review" | "Rejected" | null
+  >(null);
   const [pending, startTransition] = useTransition();
 
-  function submit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = Object.fromEntries(new FormData(event.currentTarget));
+  const showReview = Boolean(draft && reviewing);
 
+  useEffect(() => {
+    if (transcript.current)
+      transcript.current.scrollTop = transcript.current.scrollHeight;
+  }, [messages, showReview, pending]);
+
+  useEffect(() => {
+    if (!dialog.current?.open) return;
+    (showReview || saved ? heading.current : composer.current)?.focus({
+      preventScroll: true,
+    });
+  }, [showReview, saved]);
+
+  function assistantReply(text: string) {
+    setMessages((history) => [...history, { speaker: "Assistant", text }]);
+  }
+
+  function reset() {
+    setMessages([greeting]);
+    setConversationToken(undefined);
+    setDraft(null);
+    setReviewing(false);
+    setSaved(null);
+    setReviewFeedback("");
+    setApproval(null);
+    setIntake(null);
+  }
+
+  function send(data: ChatAction) {
+    if (pending) return;
+    if ("message" in data) {
+      setMessages((history) => [
+        ...history,
+        { speaker: "You", text: data.message },
+      ]);
+    }
+    setReviewFeedback("");
     startTransition(async () => {
-      setResult(null);
       try {
         const response = await fetch("/api/change-requests", {
           method: "POST",
@@ -47,15 +109,108 @@ export function SuggestChange() {
           body: JSON.stringify(data),
         });
         const reply = (await response.json()) as IntakeResponse;
-        if (reply.status === "assessed") {
-          setLastAssessment(reply.assessment);
+        if (reply === false) {
+          setConversationToken(undefined);
+          if (data.action === "chat") {
+            setIntake("Rejected");
+            setApproval(null);
+          }
+          if (data.action === "confirm")
+            setReviewFeedback(DECLINED_CHANGE_REPLY);
+          else assistantReply(DECLINED_CHANGE_REPLY);
+        } else if ("draftToken" in reply) {
+          setDraft(reply);
+          setReviewing(true);
+          setConversationToken(undefined);
+          setIntake(
+            reply.readiness === "needs-engineer-approval"
+              ? "Engineer review"
+              : "Accepted",
+          );
+          setApproval("waiting");
+          assistantReply(
+            data.action === "revise"
+              ? "I updated the draft for you to review."
+              : "I have enough detail. Review the task when you’re ready.",
+          );
+        } else if (reply.status === "saved") {
+          setSaved(reply);
+          setDraft(null);
+          setReviewing(false);
+          setApproval("approved");
+        } else if (reply.status === "expired") {
+          reset();
+          assistantReply(reply.message);
+        } else if (data.action === "confirm") {
+          setReviewFeedback(reply.message);
+        } else {
+          if (reply.status === "follow-up" && reply.conversationToken) {
+            setConversationToken(reply.conversationToken);
+            if (data.action === "chat") {
+              setIntake(null);
+              setApproval(null);
+            }
+          }
+          assistantReply(reply.message);
         }
-        setResult(reply);
       } catch {
-        setResult(networkError);
+        const message =
+          data.action === "confirm"
+            ? "The task could not be saved. Try again in a moment."
+            : "I couldn’t check that message. Try again in a moment.";
+        if (data.action === "confirm") setReviewFeedback(message);
+        else assistantReply(message);
       }
     });
   }
+
+  function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const input = new FormData(form).get("message");
+    const message = typeof input === "string" ? input.trim() : "";
+    if (!message || pending) return;
+    send(
+      draft
+        ? {
+            action: "revise",
+            draftToken: draft.draftToken,
+            message,
+            ...(conversationToken ? { conversationToken } : {}),
+          }
+        : {
+            action: "chat",
+            message,
+            ...(conversationToken ? { conversationToken } : {}),
+          },
+    );
+    form.reset();
+  }
+
+  function modify() {
+    setReviewing(false);
+    assistantReply("What would you like to change in the draft?");
+  }
+
+  function reject() {
+    reset();
+    setApproval("rejected");
+    assistantReply("Draft discarded. You can suggest a new change here.");
+  }
+
+  const flowStatus = pending
+    ? showReview
+      ? "Saving your approved task"
+      : "Analyzing a change request"
+    : saved
+      ? saved.readiness === "ai-ready"
+        ? "Ready for the Dev Agent"
+        : "Waiting for engineer approval"
+      : draft
+        ? "Waiting for your approval"
+        : conversationToken
+          ? "Waiting for more details"
+          : "Waiting for a change request";
 
   return (
     <>
@@ -63,43 +218,61 @@ export function SuggestChange() {
         <header className="delivery-flow-header">
           <div>
             <h2 id="flow-heading">Delivery flow</h2>
-            <p role="status">
-              {pending
-                ? "Analyzing a change request"
-                : "Waiting for a change request"}
-            </p>
+            <p role="status">{flowStatus}</p>
           </div>
           <button
             className="button"
             type="button"
             disabled={pending}
-            onClick={() => dialog.current?.showModal()}
+            onClick={() => {
+              dialog.current?.showModal();
+              (showReview || saved ? heading.current : composer.current)?.focus(
+                { preventScroll: true },
+              );
+              if (transcript.current)
+                transcript.current.scrollTop = transcript.current.scrollHeight;
+            }}
           >
-            Suggest a change
+            {saved
+              ? "View saved task"
+              : showReview
+                ? "Review your draft"
+                : draft || conversationToken
+                  ? "Continue chat"
+                  : "Suggest a change"}
           </button>
         </header>
         <ol aria-label="Software delivery steps">
           {steps.map((step) => {
             let detail = "Pending";
-            if (step === "Change request") {
-              detail = pending || lastAssessment ? "Received" : "Waiting";
-            } else if (step === "Analysis") {
-              detail = pending
-                ? "In progress"
-                : lastAssessment?.decision === "needs-engineer"
-                  ? "Engineer review"
-                  : lastAssessment?.kind
-                    ? "Cleared"
-                    : lastAssessment
-                      ? "Ended"
+            if (step === "Change request")
+              detail =
+                pending || intake || conversationToken ? "Received" : "Waiting";
+            if (step === "Analysis")
+              detail =
+                pending && !showReview
+                  ? "In progress"
+                  : (intake ??
+                    (conversationToken ? "Needs details" : "Pending"));
+            if (step === "Your approval") {
+              detail =
+                approval === "waiting"
+                  ? "Waiting"
+                  : approval === "approved"
+                    ? "Approved"
+                    : approval === "rejected"
+                      ? "Rejected"
                       : "Pending";
-            } else if (
-              step === "Task creation" &&
-              !pending &&
-              lastAssessment?.kind
-            ) {
-              detail = "Awaiting GitHub";
             }
+            if (step === "Task creation")
+              detail = saved
+                ? "Saved"
+                : pending && showReview
+                  ? "In progress"
+                  : "Pending";
+            if (step === "Developer agent" && saved)
+              detail =
+                saved.readiness === "ai-ready" ? "Ready" : "Engineer approval";
             return (
               <li
                 key={step}
@@ -112,9 +285,6 @@ export function SuggestChange() {
             );
           })}
         </ol>
-        {lastAssessment && !pending ? (
-          <p className="delivery-flow-result">{lastAssessment.message}</p>
-        ) : null}
       </section>
       <dialog
         className="change-dialog"
@@ -122,7 +292,13 @@ export function SuggestChange() {
         aria-labelledby="change-heading"
       >
         <div className="dialog-header">
-          <h2 id="change-heading">Suggest a change</h2>
+          <h2 id="change-heading" ref={heading} tabIndex={-1}>
+            {showReview
+              ? "Review your task"
+              : saved
+                ? "Task saved"
+                : "Suggest a change"}
+          </h2>
           <button
             className="button close"
             type="button"
@@ -131,83 +307,145 @@ export function SuggestChange() {
             Close
           </button>
         </div>
-        <form
-          className="change-form"
-          onSubmit={submit}
-          onChange={() => setResult(null)}
-        >
-          <fieldset className="change-fields" disabled={pending}>
-            <label>
-              Title
-              <input
-                name="title"
-                type="text"
-                maxLength={changeRequestLimits.title}
-                required
-              />
-            </label>
-            <label>
-              Kind of change
-              <select name="kind" defaultValue="scoped-game-change">
-                {Object.entries(changeRequestKinds).map(([kind, label]) => (
-                  <option key={kind} value={kind}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              What should change?
-              <textarea
-                name="proposal"
-                rows={3}
-                maxLength={changeRequestLimits.proposal}
-                required
-              />
-            </label>
-            <label>
-              How can we tell it works?
-              <textarea
-                name="acceptance"
-                rows={2}
-                maxLength={changeRequestLimits.acceptance}
-                required
-              />
-            </label>
-            <div className="change-form-footer">
-              <button className="button" type="submit" disabled={pending}>
-                {pending ? "Checking…" : "Check request"}
-              </button>
-              <small>One check per minute</small>
-            </div>
-          </fieldset>
-        </form>
-        <div className="change-feedback" role="status">
-          {result?.status === "assessed" ? (
-            <>
-              <strong>{result.assessment.message}</strong>
+        {draft && showReview ? (
+          <>
+            <section
+              className="change-feedback change-review"
+              aria-labelledby="draft-title"
+              tabIndex={0}
+            >
+              <h3 id="draft-title">{draft.title}</h3>
+              <p>
+                <strong>As a</strong> {draft.story.asA}
+              </p>
+              <p>
+                <strong>I want</strong> {draft.story.iWant}
+              </p>
+              <p>
+                <strong>So that</strong> {draft.story.soThat}
+              </p>
+              <h4>Acceptance criteria</h4>
               <ul>
-                {result.assessment.reasons.map((reason) => (
-                  <li key={reason}>{reason}</li>
+                {draft.criteria.map((item, index) => (
+                  <li key={index}>{item}</li>
                 ))}
               </ul>
-              {result.issueUrl ? (
-                <a className="button" href={result.issueUrl} rel="noreferrer">
-                  {result.assessment.decision === "needs-engineer"
-                    ? "Submit for engineer review"
-                    : "Continue to GitHub"}
-                </a>
-              ) : result.assessment.decision === "eligible" ? (
-                <p>
-                  This demo needs a connected GitHub repository to open the
-                  issue form.
-                </p>
+              {draft.readiness === "needs-engineer-approval" ? (
+                <p>{draft.analysisSummary}</p>
               ) : null}
-            </>
-          ) : result ? (
-            <p>{result.message}</p>
-          ) : null}
-        </div>
+            </section>
+            <div className="change-feedback" role="status">
+              {reviewFeedback}
+            </div>
+            <div className="change-dialog-footer change-form-footer">
+              <button
+                className="button"
+                type="button"
+                disabled={pending}
+                onClick={() =>
+                  send({ action: "confirm", draftToken: draft.draftToken })
+                }
+              >
+                {pending ? "Saving…" : "Approve task"}
+              </button>
+              <button
+                className="button"
+                type="button"
+                disabled={pending}
+                onClick={modify}
+              >
+                Modify in chat
+              </button>
+              <button
+                className="button"
+                type="button"
+                disabled={pending}
+                onClick={reject}
+              >
+                Reject task
+              </button>
+            </div>
+          </>
+        ) : saved ? (
+          <>
+            <p className="change-feedback" role="status">
+              {saved.readiness === "ai-ready"
+                ? "Your task is ready for the Dev Agent."
+                : "Your task was saved and is waiting for engineer approval."}
+            </p>
+            <div className="change-dialog-footer">
+              <button className="button" type="button" onClick={reset}>
+                Start another request
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div
+              className="change-chat"
+              ref={transcript}
+              role="log"
+              aria-label="Change request chat"
+              tabIndex={0}
+            >
+              {messages.map(({ speaker, text }, index) => (
+                <div
+                  className="change-chat-message"
+                  key={index}
+                  data-speaker={speaker}
+                >
+                  <strong>{speaker}</strong>
+                  <p>{text}</p>
+                </div>
+              ))}
+              {pending ? <p role="status">Checking your message…</p> : null}
+            </div>
+            <form
+              className="change-form change-dialog-footer"
+              onSubmit={submit}
+            >
+              <fieldset className="change-fields" disabled={pending}>
+                <div className="change-chat-input">
+                  <label>
+                    Message
+                    <textarea
+                      ref={composer}
+                      name="message"
+                      rows={2}
+                      maxLength={changeChatMessageLimit}
+                      placeholder={
+                        draft
+                          ? "Add a criterion: Undo restores the move count."
+                          : "Describe a game change or bug…"
+                      }
+                      required
+                    />
+                  </label>
+                  <button className="button" type="submit">
+                    Send
+                  </button>
+                </div>
+                {draft ? (
+                  <div className="change-form-footer">
+                    <button
+                      className="button"
+                      type="button"
+                      onClick={() => setReviewing(true)}
+                    >
+                      Review current draft
+                    </button>
+                  </div>
+                ) : conversationToken ? (
+                  <div className="change-form-footer">
+                    <button className="button" type="button" onClick={reset}>
+                      Start over
+                    </button>
+                  </div>
+                ) : null}
+              </fieldset>
+            </form>
+          </>
+        )}
       </dialog>
     </>
   );

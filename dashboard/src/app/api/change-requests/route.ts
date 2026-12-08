@@ -1,16 +1,31 @@
+import { analyzeIntake } from "@ai-dflow/agents/intake";
 import {
-  parseChangeRequest,
+  asRecord,
+  type ChatChangeRequest,
+} from "@ai-dflow/contracts/change-request";
+import {
+  changeChatMessageLimit,
+  type AcceptedChangeRequest,
   type IntakeResponse,
 } from "@ai-dflow/contracts/intake";
-import { assessChangeRequest } from "@ai-dflow/workflow/intake";
-import { changeIssueUrl } from "../../../lib/change-issue-url";
+import { handleChangeRequest } from "@ai-dflow/workflow/intake";
+import {
+  newRequestMetadata,
+  readConversation,
+  readDraft,
+  sealConversation,
+  sealDraft,
+} from "../../../lib/change-draft";
 import { claimChangeRequest } from "../../../lib/change-request-limit";
+import { deliveryRpc, DeliveryDatabaseError } from "../../../lib/delivery-db";
+import { getGitHubRepository } from "../../../lib/github-repository";
+import { intakeAgent } from "../../../lib/intake-agent";
 
 const maxBodySize = 8192;
 
 function respond(result: IntakeResponse, status: number) {
   const headers = new Headers({ "Cache-Control": "no-store" });
-  if (result.status === "limited") {
+  if (result && "status" in result && result.status === "limited") {
     headers.set("Retry-After", String(result.retryAfter));
   }
   return Response.json(result, { status, headers });
@@ -45,6 +60,53 @@ async function readRequest(request: Request): Promise<unknown> {
   }
 }
 
+function chatMessage(value: unknown): string | null {
+  return typeof value === "string" && value.length <= changeChatMessageLimit
+    ? value.trim() || null
+    : null;
+}
+
+async function saveDraft(
+  draft: NonNullable<ReturnType<typeof readDraft>>,
+  decision: AcceptedChangeRequest,
+) {
+  const repository = getGitHubRepository();
+  if (!repository) {
+    return respond(
+      {
+        status: "error",
+        message: "Connect a GitHub repository before saving tasks.",
+      },
+      503,
+    );
+  }
+  const context: ChatChangeRequest = {
+    version: 3,
+    issue: null,
+    repository: repository.pathname.replace(/^\/|\/$/g, "").toLowerCase(),
+    taskId: draft.metadata.taskId,
+    title: decision.title,
+    proposal: decision.proposal,
+    kind: decision.kind,
+    criteria: decision.criteria,
+    story: decision.story,
+    requesterApprovedAt: new Date().toISOString(),
+  };
+  const id = await deliveryRpc("create_delivery_task", {
+    p_context: context,
+    p_analysis_summary: decision.analysisSummary,
+    p_submitted_at: new Date(draft.metadata.submittedAt).toISOString(),
+    p_analyzed_at: new Date(draft.analyzedAt).toISOString(),
+  });
+  if (id !== context.taskId)
+    throw new Error("Task creation returned a different ID");
+  const readiness =
+    decision.readiness === "needs-engineer-approval"
+      ? decision.readiness
+      : "ai-ready";
+  return respond({ status: "saved", taskId: id, readiness }, 200);
+}
+
 export async function POST(request: Request) {
   if (
     request.headers.get("sec-fetch-site") === "cross-site" ||
@@ -54,32 +116,66 @@ export async function POST(request: Request) {
     return respond(
       {
         status: "error",
-        message: "Submit the request from the dashboard form.",
+        message: "Submit the request from the dashboard.",
       },
       415,
     );
   }
 
-  const change = parseChangeRequest(await readRequest(request));
-  if (!change) {
-    return respond(
-      {
-        status: "error",
-        message:
-          "The request could not be read. Check the form fields and character limits.",
-      },
-      400,
-    );
-  }
-
+  const input = await readRequest(request);
+  const data = asRecord(input);
+  const action = data?.["action"];
+  const message = chatMessage(data?.["message"]);
   try {
-    const claim = await claimChangeRequest(request.headers);
+    if (action !== "chat" && action !== "revise" && action !== "confirm")
+      return respond(false, 400);
+    const draftToken =
+      action !== "chat" && typeof data?.["draftToken"] === "string"
+        ? data["draftToken"]
+        : undefined;
+    const draft = draftToken ? readDraft(draftToken) : null;
+    if (action !== "chat" && !draft) {
+      return respond(
+        {
+          status: "expired",
+          message: "This draft has expired. Start a new request to continue.",
+        },
+        400,
+      );
+    }
+    if (action === "confirm" && draft) {
+      const decision = handleChangeRequest(draft.request);
+      return decision ? await saveDraft(draft, decision) : respond(false, 200);
+    }
+    if (!message) return respond(false, 400);
+
+    const rawConversation = data?.["conversationToken"];
+    const conversationToken =
+      typeof rawConversation === "string" ? rawConversation : undefined;
+    const continuation = conversationToken
+      ? readConversation(conversationToken, draftToken)
+      : null;
+    if (rawConversation !== undefined && !continuation) {
+      return respond(
+        {
+          status: "expired",
+          message:
+            "This conversation has expired. Start a new request to continue.",
+        },
+        400,
+      );
+    }
+
+    const claim = await claimChangeRequest(
+      request.headers,
+      conversationToken ?? draftToken,
+    );
     if (claim.status === "busy") {
       return respond(
         {
           status: "busy",
           message:
-            "Another change request is being checked. Try again when the flow is waiting.",
+            "Another change request is in progress. Try again when the flow is waiting.",
         },
         409,
       );
@@ -97,21 +193,70 @@ export async function POST(request: Request) {
     }
 
     try {
-      const assessment = assessChangeRequest(change);
-      const issueUrl = assessment.kind ? changeIssueUrl(change) : null;
+      const turn = await analyzeIntake(intakeAgent(), {
+        message,
+        conversation: continuation?.conversation ?? null,
+        draft: draft?.request ?? null,
+      });
+      if (!turn) return respond(false, 200);
+      const metadata =
+        draft?.metadata ?? continuation?.metadata ?? newRequestMetadata();
+      if ("conversation" in turn) {
+        return respond(
+          {
+            status: "follow-up",
+            message: turn.conversation.question,
+            conversationToken: sealConversation(
+              turn.conversation,
+              metadata,
+              draftToken,
+            ),
+          },
+          200,
+        );
+      }
       return respond(
-        { status: "assessed", assessment, ...(issueUrl ? { issueUrl } : {}) },
+        { ...turn.decision, draftToken: sealDraft(turn.request, metadata) },
         200,
       );
     } finally {
       await claim.release();
     }
-  } catch {
+  } catch (error) {
+    if (
+      error instanceof DeliveryDatabaseError &&
+      (error.code === "23505" || error.code === "55P03")
+    ) {
+      return respond(
+        {
+          status: "busy",
+          message:
+            "Another change request is in progress. Try again when the flow is waiting.",
+        },
+        409,
+      );
+    }
+    if (
+      error instanceof DeliveryDatabaseError &&
+      error.code === "22023" &&
+      action === "confirm"
+    ) {
+      return respond(
+        {
+          status: "error",
+          message:
+            "This draft could not be saved. Reopen your draft and try again.",
+        },
+        409,
+      );
+    }
     return respond(
       {
         status: "error",
         message:
-          "Change request intake is temporarily unavailable. Try again later.",
+          action === "confirm"
+            ? "The task could not be saved. Try again in a moment."
+            : "Change request intake is temporarily unavailable. Try again later.",
       },
       503,
     );

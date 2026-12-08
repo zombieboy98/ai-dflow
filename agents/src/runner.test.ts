@@ -6,6 +6,7 @@ import {
   authorizeMerge,
   nextAfterQa,
 } from "@ai-dflow/workflow/delivery";
+import { createResponsesDeliveryAdapter } from "./responses-delivery.ts";
 import { runAgent, type AgentAdapter } from "./runner.ts";
 
 const head = "a".repeat(40);
@@ -41,6 +42,56 @@ const fail: QaEvidence = {
   report: "playwright.json",
   reproduction: "Undo the pickup",
 };
+
+void test("live adapter selects role models and sends only role evidence", async () => {
+  const responses = {
+    "gpt-6.1-sol": {
+      edits: [
+        { path: "game/src/engine.ts", content: "export const undo = true;" },
+      ],
+    },
+    "gpt-6.1-terra": { verdict: "approve", findings: [] },
+    "gpt-5.4-mini": { testPlan: ["Undo the pickup"] },
+  } as const;
+  const models: unknown[] = [];
+  const adapter = createResponsesDeliveryAdapter("fake", (_url, request) => {
+    assert.ok(typeof request?.body === "string");
+    const body = JSON.parse(request.body) as Record<string, unknown>;
+    assert.equal(body["tools"], undefined);
+    const model = body["model"] as keyof typeof responses;
+    models.push(model);
+    assert.ok(typeof body["input"] === "string");
+    const payload = JSON.parse(body["input"]) as { evidence: object };
+    assert.deepEqual(
+      Object.keys(payload.evidence),
+      model === "gpt-6.1-sol"
+        ? ["files"]
+        : model === "gpt-6.1-terra"
+          ? ["diff"]
+          : ["observation"],
+    );
+    return Promise.resolve(
+      Response.json({
+        status: "completed",
+        output: [
+          {
+            type: "message",
+            role: "assistant",
+            content: [
+              { type: "output_text", text: JSON.stringify(responses[model]) },
+            ],
+          },
+        ],
+      }),
+    );
+  });
+  await runAgent("developer", input, adapter, { readGameFile: () => "source" });
+  await runAgent("reviewer", input, adapter, {
+    readCandidateDiff: () => "diff",
+  });
+  await runAgent("qa", input, adapter, { observeCandidate: () => pass });
+  assert.deepEqual(models, ["gpt-6.1-sol", "gpt-6.1-terra", "gpt-5.4-mini"]);
+});
 
 void test("developer replies exactly and opens no tools when a request is outside its context", async () => {
   let called = false;
@@ -118,7 +169,7 @@ void test("unapproved work cannot reach the adapter even with a ready label", as
       adapter,
       {},
     ),
-    /different issue/,
+    /different task/,
   );
   await assert.rejects(
     runAgent(
@@ -297,6 +348,56 @@ void test("merge requires matching review, QA, and required checks on the curren
   );
   assert.throws(() => authorizeMerge({ ...merge, qa: fail }));
   assert.throws(() => authorizeMerge({ ...merge, requiredChecksHead: other }));
+});
+
+void test("a chat task can run and authorize a review using its database identity", async () => {
+  const chatTask = {
+    ...task,
+    version: 3,
+    taskId: "d123c6f3-ec1b-4a06-8841-0514cf65d185",
+    issue: null,
+    story: {
+      asA: "Pocket Courier player",
+      iWant: task.proposal,
+      soThat: "I can retry a pickup.",
+    },
+    requesterApprovedAt: "2026-12-08T00:00:00.000Z",
+  } as const;
+  const chatApproval = { ...approval, request: chatTask };
+  const result = await runAgent(
+    "developer",
+    { task: chatTask, approval: chatApproval, head },
+    () =>
+      Promise.resolve({
+        edits: [
+          { path: "game/src/engine.ts", content: "export const undo = true;" },
+        ],
+      }),
+    {},
+  );
+  assert.equal(result.status, "completed");
+  assert.ok("taskId" in result);
+  assert.equal(result.taskId, chatTask.taskId);
+  const merge = {
+    task: chatTask,
+    approval: chatApproval,
+    head,
+    review: {
+      issue: null,
+      taskId: chatTask.taskId,
+      verdict: "approve",
+      head,
+    } as const,
+    qa: pass,
+    requiredChecksHead: head,
+  };
+  assert.deepEqual(authorizeMerge(merge), { expectedHead: head });
+  assert.throws(() =>
+    authorizeMerge({
+      ...merge,
+      review: { ...merge.review, taskId: "another-task" },
+    }),
+  );
 });
 
 void test("only current reproduced failures consume the two-repair allowance", async () => {

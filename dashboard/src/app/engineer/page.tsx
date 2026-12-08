@@ -90,17 +90,26 @@ function RequestApproval({
     <article className="engineer-request">
       <span className="release-label">{readinessLabels[status]}</span>
       <h3>{request.title}</h3>
-      <p>{request.proposal}</p>
+      {request.version !== 1 ? (
+        <p>
+          As a {request.story.asA}, I want {request.story.iWant}, so that{" "}
+          {request.story.soThat}
+        </p>
+      ) : (
+        <p>{request.proposal}</p>
+      )}
       <ul>
         {request.criteria.map((criterion, index) => (
           <li key={index}>{criterion}</li>
         ))}
       </ul>
-      <a
-        href={`https://github.com/${request.repository}/issues/${request.issue}`}
-      >
-        GitHub issue #{request.issue}
-      </a>
+      {request.issue !== null ? (
+        <a
+          href={`https://github.com/${request.repository}/issues/${request.issue}`}
+        >
+          GitHub issue #{request.issue}
+        </a>
+      ) : null}
       {status === "needs-engineer-approval" ? (
         <EngineerForm
           action={approveEngineerChange}

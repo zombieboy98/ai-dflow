@@ -1,3 +1,5 @@
+import assert from "node:assert/strict";
+import { continueChangeRequest } from "@ai-dflow/workflow/intake";
 import { expect, test } from "@playwright/test";
 
 test("plays the embedded game and preserves progress after reload", async ({
@@ -63,6 +65,90 @@ test("opens sample history and exposes the blocked approval", async ({
   );
 });
 
+test("clarifies a request, reviews it, and returns to chat for a revision", async ({
+  page,
+  viewport,
+}) => {
+  const change =
+    "Fix the disappearing parcel after undoing a pickup on level 1.";
+  const acceptance = "The parcel reappears at its original tile.";
+  const conversation = continueChangeRequest("", change);
+  assert.ok(conversation && "question" in conversation);
+  const task = continueChangeRequest(conversation.proposal, acceptance);
+  assert.ok(task && "decision" in task);
+  const draft = task.decision;
+  const criterion = "Undo restores the move count.";
+  const revision = `Add a criterion: ${criterion}`;
+  const requests: unknown[] = [];
+  await page.setViewportSize({ width: viewport?.width ?? 390, height: 550 });
+  await page.route("**/api/change-requests", (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    requests.push(body);
+    if (body["action"] === "confirm") {
+      return route.fulfill({
+        json: { status: "saved", taskId: "test-task", readiness: "ai-ready" },
+      });
+    }
+    if (body["action"] === "revise") {
+      return route.fulfill({
+        json: {
+          ...draft,
+          criteria: [...draft.criteria, criterion],
+          draftToken: "revised-draft",
+        },
+      });
+    }
+    return route.fulfill({
+      json: body["conversationToken"]
+        ? { ...draft, draftToken: "initial-draft" }
+        : {
+            status: "follow-up",
+            message: conversation.question,
+            conversationToken: "conversation",
+          },
+    });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Suggest a change" }).click();
+  const chat = page.getByRole("dialog", { name: "Suggest a change" });
+  const input = chat.getByRole("textbox", { name: "Message" });
+  await input.fill(change);
+  await chat.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(chat.getByRole("log")).toContainText(conversation.question);
+  await expect(chat.getByRole("button", { name: "Approve task" })).toHaveCount(
+    0,
+  );
+  await input.fill(acceptance);
+  await chat.getByRole("button", { name: "Send", exact: true }).click();
+
+  const review = page.getByRole("dialog", { name: "Review your task" });
+  await expect(review).toContainText(acceptance);
+  await review.getByRole("button", { name: "Modify in chat" }).click();
+  await expect(chat.getByRole("log")).toContainText(
+    "What would you like to change in the draft?",
+  );
+  const revisionInput = chat.getByPlaceholder(revision);
+  await expect(revisionInput).toBeInViewport();
+  await revisionInput.fill(revision);
+  await chat.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(review.getByText(criterion, { exact: true })).toBeVisible();
+  expect(requests).toEqual([
+    { action: "chat", message: change },
+    { action: "chat", message: acceptance, conversationToken: "conversation" },
+    { action: "revise", message: revision, draftToken: "initial-draft" },
+  ]);
+
+  await review.getByRole("button", { name: "Approve task" }).click();
+  await expect(page.getByRole("dialog", { name: "Task saved" })).toContainText(
+    "Your task is ready for the Dev Agent.",
+  );
+  expect(requests.at(-1)).toEqual({
+    action: "confirm",
+    draftToken: "revised-draft",
+  });
+});
+
 test("shows the live intake steps, returns to waiting, and enforces the cooldown", async ({
   page,
   isMobile,
@@ -79,16 +165,9 @@ test("shows the live intake steps, returns to waiting, and enforces the cooldown
 
   await page.getByRole("button", { name: "Suggest a change" }).click();
   const dialog = page.getByRole("dialog", { name: "Suggest a change" });
-  const draft = {
-    kind: "scoped-game-change",
-    title: "Write a poem",
-    proposal: "Write a poem about the moon.",
-    acceptance: "The poem has four lines.",
-  };
+  const message = "Can you explain how the Big Bang works?";
+  await dialog.getByRole("textbox", { name: "Message" }).fill(message);
 
-  await dialog.getByLabel("Title").fill(draft.title);
-  await dialog.getByLabel("What should change?").fill(draft.proposal);
-  await dialog.getByLabel("How can we tell it works?").fill(draft.acceptance);
   let unblock = () => {};
   const barrier = new Promise<void>((resolve) => {
     unblock = resolve;
@@ -97,32 +176,47 @@ test("shows the live intake steps, returns to waiting, and enforces the cooldown
     await barrier;
     await route.continue();
   });
-  await dialog.getByRole("button", { name: "Check request" }).click();
+  const response = page.waitForResponse(
+    (reply) =>
+      reply.url().endsWith("/api/change-requests") &&
+      reply.request().method() === "POST",
+  );
+  const send = dialog.getByRole("button", { name: "Send", exact: true });
+  await send.click();
   try {
     await expect(flow).toContainText("Analyzing a change request");
-    await expect(
-      dialog.getByRole("button", { name: "Checking…" }),
-    ).toBeDisabled();
+    await expect(send).toBeDisabled();
   } finally {
     unblock();
   }
 
-  await expect(dialog).toContainText("That is outside my context");
-  await expect(dialog).toContainText(
-    "needs to identify a Pocket Courier behavior",
+  expect(await (await response).json()).toBe(false);
+  await expect(dialog.getByRole("log")).toContainText(
+    "You are not authorized for that request.",
   );
   await expect(
-    dialog.getByRole("link", { name: "Continue to GitHub" }),
+    dialog.getByRole("button", { name: "Approve task" }),
   ).toHaveCount(0);
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(flow).toContainText("Waiting for a change request");
-  await expect(flow).toContainText("Ended");
+  await expect(flow).toContainText("Rejected");
 
   const repeated = await page.request.post("/api/change-requests", {
-    data: draft,
+    data: { action: "chat", message },
   });
   expect(repeated.status()).toBe(429);
   const retryAfter = Number(repeated.headers()["retry-after"]);
   expect(retryAfter).toBeGreaterThan(0);
   expect(retryAfter).toBeLessThanOrEqual(60);
+
+  const directDraft = await page.request.post("/api/change-requests", {
+    data: {
+      kind: "scoped-game-change",
+      title: "Add undo",
+      proposal: "Add undo for parcel pickups.",
+      acceptance: "Undo restores the parcel to its original tile.",
+    },
+  });
+  expect(directDraft.status()).toBe(400);
+  expect(await directDraft.json()).toBe(false);
 });

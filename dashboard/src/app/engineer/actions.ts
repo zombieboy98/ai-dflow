@@ -2,6 +2,7 @@
 
 import { parseAgentScope } from "@ai-dflow/contracts/change-request";
 import { isEligibleAgentScope } from "@ai-dflow/workflow/delivery";
+import { splitCriteria } from "@ai-dflow/workflow/intake";
 import { redirect } from "next/navigation";
 import { deliveryRpc, DeliveryDatabaseError } from "../../lib/delivery-db";
 import {
@@ -12,7 +13,6 @@ import {
 import {
   ImportIssueError,
   readGitHubChangeRequest,
-  splitCriteria,
 } from "../../lib/github-change-request";
 
 export async function signInEngineer(
@@ -59,6 +59,8 @@ export async function importIssue(
     if (error instanceof ImportIssueError) return error.message;
     if (error instanceof DeliveryDatabaseError && error.code === "23505")
       return "Another task is already active.";
+    if (error instanceof DeliveryDatabaseError && error.code === "55P03")
+      return "A change request is being analyzed. Import this issue when the flow is waiting.";
     return "The issue could not be imported. Check the workflow database setup.";
   }
   redirect("/engineer");

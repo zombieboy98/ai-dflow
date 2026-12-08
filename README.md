@@ -18,7 +18,9 @@ This version includes a playable three-level puzzle, a local taskboard with samp
 
 Use the arrow keys, WASD, or on-screen controls to move. Pick up the parcel, then reach the green drop-off within the move limit. The dashboard saves unlocked levels, best scores, and the theme in your browser.
 
-**Suggest a change** runs intake checks locally. To enable the GitHub handoff for eligible proposals, copy [the dashboard environment example](dashboard/.env.example) to `dashboard/.env.local`, set `GITHUB_REPOSITORY_URL` to your public GitHub fork, and restart the dev server. Enable Issues on the fork to use the included issue form.
+**Suggest a change** opens a chat about Pocket Courier. It asks for missing details, then shows the story and acceptance criteria for review. Use **Modify in chat** to revise the draft. To save approved tasks, apply the Supabase setup below and set `GITHUB_REPOSITORY_URL`, `SUPABASE_URL`, and `SUPABASE_SECRET_KEY` using [the dashboard environment example](dashboard/.env.example).
+
+Set `OPENAI_API_KEY` in the dashboard's server environment to enable AI intake using `gpt-5.4-mini`. For a different HTTPS endpoint that accepts this model ID and supports Responses API structured output, set `INTAKE_RESPONSES_URL` and its optional `INTAKE_API_KEY`. Local development uses the rules adapter when neither OpenAI credentials nor a custom endpoint are set.
 
 ## Checks
 
@@ -32,6 +34,8 @@ pnpm demo:undo
 `pnpm check` runs format, lint, type checks, unit tests, and both production builds. Playwright exercises keyboard and touch input, browser storage, and the task dialog. CI preserves screenshots and traces when browser tests fail.
 
 `pnpm demo:undo` runs the Developer, Reviewer, and QA roles with local fixtures. It builds two temporary candidates and runs the same Playwright regression against each. Look under `test-results/undo/` for both reports and the first attempt's failure evidence. [Role limits and skills](docs/workflow.md#agent-roles-and-enforced-limits)
+
+With `OPENAI_API_KEY` set in the shell, run `pnpm demo:undo --models` to use GPT-6.1 Sol for the repair, GPT-6.1 Terra for review, and GPT-5.4 mini for QA planning. The demo starts from the same seeded bug and runs the same Playwright regression in both modes.
 
 ## Repository layout
 
@@ -55,16 +59,18 @@ Copy [the root environment example](.env.example) to `.env`, or use the existing
 pnpm db:push
 ```
 
-Prisma syncs the workflow tables in the `delivery` schema without generating migrations. Before enabling the hosted workflow, apply [the Supabase history setup](supabase/setup/delivery_history.sql) for the database checks, restricted write functions, and public read-only history views. The current intake endpoint uses Supabase's HTTPS API and the separate intake migration below.
+Prisma syncs the workflow tables in the `delivery` schema without generating migrations. Before enabling the hosted workflow, apply the intake and history SQL in the order below. If your fork already has the history setup, run `pnpm db:push` and apply the updated `create or replace function public.create_delivery_task` definition from [the history setup](supabase/setup/delivery_history.sql).
 
-For **Engineer sign-in**, set `ENGINEER_PASSWORD` in the dashboard's server environment. The app uses `ENGINEER_SESSION_SECRET` when supplied, or the Supabase secret key for hosted session signing. Apply the intake SQL, history setup, and [engineer login limiter](supabase/setup/engineer_auth.sql) before enabling hosted approvals. The engineer screen can import a verified GitHub issue, approve engineering changes, and mark a scoped request AI Ready.
+For **Engineer sign-in**, set `ENGINEER_PASSWORD` in the dashboard's server environment. The app uses `ENGINEER_SESSION_SECRET` when supplied, or the Supabase secret key for hosted session signing. Apply the intake SQL, history setup, and [engineer login limiter](supabase/setup/engineer_auth.sql) before enabling hosted approvals. The engineer screen can import a previously confirmed GitHub issue, approve engineering changes, and mark an engineer-scoped request AI Ready.
+
+The dashboard signs conversation and draft tokens with the server-only `CHANGE_REQUEST_SIGNING_SECRET`, or falls back to `SUPABASE_SECRET_KEY`. Keep the signing secret consistent across dashboard instances. Local development without credentials uses a temporary signing key.
 
 ## Protect a hosted fork
 
 1. In GitHub, enable Issues and Actions. In **Settings → Secrets and variables → Actions → Variables**, create `ENGINEER_LOGINS` with the GitHub usernames authorized to approve protected changes. Use a comma-separated list.
 2. In **Settings → Rules → Rulesets**, require pull requests and the `policy/change-scope` and `lint, types, tests and builds` checks on `main`. GitHub needs an initial run before a check can be selected. Select GitHub Actions as the expected source where GitHub offers it. Enable stale review dismissal for rules requiring reviews. Organization-owned forks can also require an engineer team review for protected paths. [GitHub ruleset options](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)
 3. Import the same repo into two Vercel projects with root directories `dashboard` and `game`. In the dashboard project's **Settings → Environment Variables**, set `GAME_ORIGIN` to the game project's HTTPS origin and set `GITHUB_REPOSITORY_URL` to the fork. Give the game project its own origin.
-4. Apply the [intake migration](supabase/migrations/20261208000000_change_request_rate_limit.sql) to the Supabase project. In the dashboard Vercel project's **Environment Variables**, set `SUPABASE_URL` and the server-only `SUPABASE_SECRET_KEY`. Hosted intake uses the shared PostgreSQL lock and enforces one check per minute per public IP. Local dev uses one in-process intake slot and a shared cooldown.
+4. Apply the [intake SQL](supabase/migrations/20261208000000_change_request_rate_limit.sql), then the [history setup](supabase/setup/delivery_history.sql). In the dashboard Vercel project's **Environment Variables**, set `SUPABASE_URL` and the server-only `SUPABASE_SECRET_KEY`. Hosted intake uses the shared PostgreSQL lock and allows one new conversation per minute per public IP. Local dev uses one in-process intake slot and a shared cooldown.
 5. The future live workflow will use separate publisher and reviewer GitHub Apps and Vercel deployment events. Store GitHub App credentials in the trusted runner's secret settings. Configure Vercel account webhooks under **Team Settings → Webhooks** when the plan supports them.
 
 See [workflow rules](docs/workflow.md) for the engineer approval path and the patch check that the future publisher will call before pushing.

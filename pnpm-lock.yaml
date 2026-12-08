@@ -56,6 +56,9 @@ importers:
 
   dashboard:
     dependencies:
+      '@ai-dflow/agents':
+        specifier: workspace:*
+        version: link:../agents
       '@ai-dflow/contracts':
         specifier: workspace:*
         version: link:../packages/contracts

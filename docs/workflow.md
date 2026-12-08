@@ -2,9 +2,11 @@
 
 ## Check a request before creating a task
 
-The dashboard records the submission and analysis steps for the current browser session. Rule-based analysis checks game scope, the proposal, and observable acceptance criteria. Valid scoped requests and requests routed for engineer review get a prefilled GitHub issue form. The visitor submits the issue before an engineer can import it.
+The chat calls the `IntakeAgent` interface in `agents/src/intake.ts`. Its Responses adapter uses structured output to return a denial, one follow-up question, or a complete task draft. For out-of-scope requests the API returns `false` and the chat replies `You are not authorized for that request.` **Modify in chat** returns to the conversation. **Approve task** confirms the exact draft and creates the task directly in Supabase. **Reject task** discards the draft.
 
-The intake route permits one active analysis at a time and charges a 60-second cooldown when analysis starts. On Vercel, every instance shares a PostgreSQL slot and uses a keyed hash of the platform-provided IP for the cooldown. Rejected analyses release the slot. A timed lease recovers the slot if the process stops. Direct GitHub issues still go through maintainer triage. The developer runner gives an out-of-context request the exact reply `That is outside my context` before opening agent tools.
+The server checks protected scope in the request and in the returned draft before it signs anything. Known engineering requirements survive follow-up turns and revisions. The intake agent has no tools or ability to sign, save, publish, or assign work. At confirmation the server rechecks the signed draft. The Dev Agent's approved file scope and GitHub patch checks enforce the game-only write boundary. Protected app changes go through the engineer workflow.
+
+The intake route permits one active analysis at a time and charges a 60-second cooldown when a new conversation starts. A signed token authorizes each follow-up or revision turn. Retrying the same token is subject to its own cooldown. On Vercel, every instance shares a PostgreSQL slot and uses a keyed hash of the platform-provided IP for new conversations. Rejected analyses release the slot. A timed lease recovers the slot if the process stops. Once a task is active, the hosted handler keeps new intake closed until that task finishes. The developer runner gives an out-of-context request the exact reply `That is outside my context` before opening agent tools.
 
 ## Persist the full delivery flow
 
@@ -17,7 +19,7 @@ The intake route permits one active analysis at a time and charges a 60-second c
 | `qa_runs`         | Many rows per task. Each run records its candidate SHA, check outcome, attempt, browser and viewport, and report, screenshot, or trace links. |
 | `workflow_events` | Append-only timeline by request, including events before task creation. Each event records its stage, time, actor, and evidence reference.    |
 
-The trusted workflow service calls `create_delivery_task` after validation succeeds and a GitHub issue exists. It creates the task, accepted request, and the first three timeline events in one transaction. Rejected proposals and abandoned handoffs leave no history rows. The cooldown stores a visitor hash and timestamp separately from history and carries no proposal content.
+The trusted workflow service calls `create_delivery_task` after validation and requester approval. It saves the versioned request, approval timestamp, task, and initial events in one transaction. Chat-created tasks use their database UUID as identity and can be picked up before a GitHub issue exists. Repeating the approval of the same draft returns the existing task. Drafts and rejected proposals leave no history rows. The cooldown stores a visitor hash and timestamp separately from history and carries no proposal content.
 
 The public history views expose accepted requests, their chronological events, and their QA runs. The history dialog can use the task ID to load those records and link to the issue, PR, and release. Store public summaries and evidence links in the history tables. Keep agent conversations and private workflow inputs out of those records.
 
@@ -25,13 +27,13 @@ PostgreSQL allows one unfinished task at a time. `finish_delivery_task` records 
 
 ## Approve work before an agent starts
 
-At **Engineer sign-in**, a signed-in engineer can import an open issue from the configured repository. The server rechecks intake and saves one versioned change request object with the repository, issue number, title, proposal, classified kind, and acceptance criteria.
+Approved scoped chat requests enter **AI Ready** and Todo. The database grants those tasks a fixed list of Pocket Courier source files. At **Engineer sign-in**, a signed-in engineer can also import a confirmed issue from the configured repository or approve a task that needs engineering review.
 
 - **Needs Engineer Approval** applies to dependency, refactor, architecture, and save-format requests. Approving one records an engineer event and moves it to **Needs AI Ready**.
 - **Needs AI Ready** requires an approved game-only implementation scope, its own verifiable criteria, and exact writable files. Saving a valid scope sets **AI Ready** and moves the task to Todo.
 - **AI Ready** makes the same request object and approved scope available to the Developer, Reviewer, and QA roles. They use the approved scope to implement, review, and verify the current candidate. The runner rejects a request whose identity or scope differs from the approval.
 
-Engineer actions use a password-only server session. The trusted application calls the database functions. Public requests can submit the four intake form fields. The server derives whether engineer approval is required from the classified kind. Visitor-supplied readiness, approvals, and tool permissions are rejected. The Dev Agent retains its existing file permissions and receives no credentials.
+Engineer actions use a password-only server session. The trusted application calls the database functions. Public requests can submit only the intake fields. The server derives whether engineer approval is required from the classified kind. Visitor-supplied readiness, approvals, and tool permissions are rejected. The Dev Agent retains its existing file permissions and receives no credentials.
 
 For game-only changes that still require engineer review, label the pull request `needs-engineer-review` during triage. The change-scope workflow also detects protected files, including dependency manifests, lockfiles, app configuration, the dashboard, and shared packages.
 
@@ -47,7 +49,7 @@ The role runner loads one skill from `agents/skills/` into each request. The Typ
 
 The role tool list excludes shell, credential, GitHub write, and deployment access. The merge gate requires current issue approval, a review approval, passing QA, and required checks at the same head. A reproduced failure can trigger two repairs. Infrastructure errors go to CI retry and leave the repair budget intact.
 
-The local walkthrough uses deterministic role adapters and real Chromium tests with routed candidate assets. The hosted model adapter, isolated candidate worker, and scoped Playwright MCP connection are separate integration work.
+The local walkthrough uses real Chromium tests with routed candidate assets. The default run uses deterministic adapters. The optional model run sends approved game source, the candidate diff, or browser evidence to its corresponding role in a single structured Responses request. The trusted Chromium result remains the QA gate. Hosted task dispatch and the isolated candidate worker are separate integration work.
 
 ## Enforce the patch boundary
 

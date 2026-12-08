@@ -8,7 +8,9 @@ import {
   parseAgentScope,
   readinessLabels,
   requiresEngineerApproval,
+  sameTaskReference,
   type AgentScope,
+  type TaskReference,
   type TrackedChangeRequest,
 } from "@ai-dflow/contracts/change-request";
 import { assessChangeRequest } from "./intake.ts";
@@ -42,10 +44,10 @@ export function assertApprovedTask(
   if (
     !request ||
     !approved ||
-    request.issue !== approved.issue ||
+    !sameTaskReference(request, approved) ||
     request.repository !== approved.repository
   ) {
-    throw new Error("Approval belongs to a different issue");
+    throw new Error("Approval belongs to a different task");
   }
   if (JSON.stringify(request) !== JSON.stringify(approved)) {
     throw new Error(
@@ -69,11 +71,11 @@ export function assertApprovedTask(
   }
 }
 
-export type RecordedReview = Readonly<{
-  issue: number;
-  head: string;
-  verdict: AgentOutputs["reviewer"]["verdict"];
-}>;
+export type RecordedReview = TaskReference &
+  Readonly<{
+    head: string;
+    verdict: AgentOutputs["reviewer"]["verdict"];
+  }>;
 
 export function assertApprovedPatch(
   task: AgentTask,
@@ -128,7 +130,7 @@ export function authorizeMerge(
 
   if (
     !/^[a-f0-9]{40}$/.test(input.head) ||
-    input.review.issue !== input.task.issue ||
+    !sameTaskReference(input.review, input.task) ||
     input.review.head !== input.head ||
     input.review.verdict !== "approve" ||
     input.qa.head !== input.head ||

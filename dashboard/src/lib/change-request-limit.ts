@@ -1,8 +1,8 @@
-import { createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 
 const cooldownSeconds = 60;
-let localNextAt = 0;
+const localCooldowns = new Map<string, number>();
 let locallyActive = false;
 
 type Claim =
@@ -10,7 +10,13 @@ type Claim =
   | Readonly<{ status: "limited"; retryAfter: number }>
   | Readonly<{ status: "busy" }>;
 
-export async function claimChangeRequest(headers: Headers): Promise<Claim> {
+export async function claimChangeRequest(
+  headers: Headers,
+  turnToken?: string,
+): Promise<Claim> {
+  const turn = turnToken
+    ? createHash("sha256").update(turnToken).digest("hex")
+    : null;
   if (
     process.env["VERCEL"] !== "1" &&
     process.env["NODE_ENV"] !== "production"
@@ -20,12 +26,16 @@ export async function claimChangeRequest(headers: Headers): Promise<Claim> {
     }
 
     const now = Date.now();
-    const remaining = Math.ceil((localNextAt - now) / 1000);
+    for (const [key, nextAt] of localCooldowns) {
+      if (nextAt <= now) localCooldowns.delete(key);
+    }
+    const key = turn ?? "new-conversation";
+    const remaining = Math.ceil(((localCooldowns.get(key) ?? 0) - now) / 1000);
     if (remaining > 0) {
       return { status: "limited", retryAfter: remaining };
     }
 
-    localNextAt = now + cooldownSeconds * 1000;
+    localCooldowns.set(key, now + cooldownSeconds * 1000);
     locallyActive = true;
     return {
       status: "claimed",
@@ -55,7 +65,9 @@ export async function claimChangeRequest(headers: Headers): Promise<Claim> {
 
   const address = isIP(ip) === 6 ? new URL(`https://[${ip}]`).hostname : ip;
   const visitor = createHmac("sha256", key)
-    .update(`change-request-v1:${address}`)
+    .update(
+      turn ? `change-request-turn-v1:${turn}` : `change-request-v1:${address}`,
+    )
     .digest("hex");
   const claim = randomUUID();
   const rpcHeaders = { apikey: key, "content-type": "application/json" };

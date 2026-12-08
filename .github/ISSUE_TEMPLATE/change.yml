@@ -23,9 +23,20 @@ body:
     validations:
       required: true
   - type: textarea
+    id: benefit
+    attributes:
+      label: Why should it change?
+    validations:
+      required: true
+  - type: textarea
     id: acceptance
     attributes:
       label: How can we tell it works?
       description: Describe what a player should be able to see or do.
     validations:
       required: true
+  - type: input
+    id: confirmation
+    attributes:
+      label: Dashboard confirmation
+      description: Use a confirmation from an earlier dashboard draft if you have one. Use the dashboard chat to submit a new task directly.

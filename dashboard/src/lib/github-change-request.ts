@@ -4,19 +4,14 @@ import {
 } from "@ai-dflow/contracts/change-request";
 import {
   changeRequestKinds,
+  DECLINED_CHANGE_REPLY,
   parseChangeRequest,
 } from "@ai-dflow/contracts/intake";
-import { assessChangeRequest } from "@ai-dflow/workflow/intake";
-import { getGitHubRepository } from "./change-issue-url";
+import { handleChangeRequest } from "@ai-dflow/workflow/intake";
+import { confirmedStoryTime } from "./change-draft";
+import { getGitHubRepository } from "./github-repository";
 
 export class ImportIssueError extends Error {}
-
-export function splitCriteria(text: string) {
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.trim().replace(/^(?:- \[[ xX]\] |[-*] |\d+\. )/, ""))
-    .filter(Boolean);
-}
 
 export async function readGitHubChangeRequest(issue: number) {
   const repoUrl = getGitHubRepository();
@@ -58,18 +53,19 @@ export async function readGitHubChangeRequest(issue: number) {
   }
 
   const parts = data["body"].split(
-    /^### (?:Kind of change|What should change\?|How can we tell it works\?)\s*$/m,
+    /^### (?:Kind of change|What should change\?|Why should it change\?|How can we tell it works\?|Dashboard confirmation)\s*$/m,
   );
   const selectedKind = Object.entries(changeRequestKinds).find(
     ([, label]) => label === parts[1]?.trim(),
   )?.[0];
   const change =
-    parts.length === 4
+    parts.length === 6
       ? parseChangeRequest({
           kind: selectedKind,
           title: data["title"].replace(/^\[Game\]\s*/i, ""),
           proposal: parts[2]?.trim(),
-          acceptance: parts[3]?.trim(),
+          benefit: parts[3]?.trim(),
+          acceptance: parts[4]?.trim(),
         })
       : null;
   if (!change)
@@ -77,24 +73,30 @@ export async function readGitHubChangeRequest(issue: number) {
       "This issue needs the Pocket Courier change form with its proposal and acceptance criteria.",
     );
 
-  const assessment = assessChangeRequest(change);
+  const decision = handleChangeRequest(change);
+  if (decision === false) throw new ImportIssueError(DECLINED_CHANGE_REPLY);
+  const requesterApprovedAt = confirmedStoryTime(
+    decision,
+    repository,
+    parts[5]?.trim() ?? "",
+    Date.parse(data["created_at"]),
+  );
+  if (!requesterApprovedAt) {
+    throw new ImportIssueError(
+      "This issue has no valid dashboard confirmation. Submit a new task from the dashboard chat.",
+    );
+  }
   const context = parseChangeContext({
-    version: 1,
+    ...decision,
     repository,
     issue,
-    title: change.title,
-    proposal: change.proposal,
-    kind: assessment.kind,
-    criteria: splitCriteria(change.acceptance),
+    requesterApprovedAt,
   });
-  if (!context)
-    throw new ImportIssueError(
-      assessment.message + " " + assessment.reasons.join(" "),
-    );
+  if (!context) throw new ImportIssueError(DECLINED_CHANGE_REPLY);
 
   return {
     context,
-    summary: assessment.message + " " + assessment.reasons.join(" "),
+    summary: decision.analysisSummary,
     submittedAt: new Date(data["created_at"]).toISOString(),
   };
 }

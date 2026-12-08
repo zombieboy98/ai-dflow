@@ -3,7 +3,8 @@ begin;
 alter table delivery.tasks
   add constraint tasks_github_reference_check check (
     github_repository ~ '^[a-z0-9_.-]+/[a-z0-9_.-]+$' and
-    github_issue_number > 0 and (github_pr_number is null or github_pr_number > 0)
+    (github_issue_number is null or github_issue_number > 0) and
+    (github_pr_number is null or github_pr_number > 0)
   ),
   add constraint tasks_commit_check check (
     (head_sha is null or head_sha ~ '^[a-f0-9]{40}$') and
@@ -115,7 +116,51 @@ revoke all on public.change_request_history, public.change_request_history_qa, p
 grant select on public.change_request_history, public.change_request_history_qa, public.change_request_history_events
   to anon, authenticated, service_role;
 
-create function public.create_delivery_task(
+create or replace function public.claim_change_request(visitor_key text, claim_id uuid)
+returns integer
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  checked_at timestamptz;
+  retry_at timestamptz;
+  slot_expires_at timestamptz;
+begin
+  select expires_at into strict slot_expires_at
+    from private.change_request_intake_slot
+    where singleton
+    for update;
+
+  checked_at := clock_timestamp();
+  if slot_expires_at > checked_at or exists (select 1 from delivery.tasks where active_slot = 1) then
+    return -1;
+  end if;
+
+  insert into private.change_request_cooldowns as cooldown (visitor, next_at)
+  values (visitor_key, checked_at + interval '60 seconds')
+  on conflict (visitor) do update set next_at = excluded.next_at
+    where cooldown.next_at <= checked_at
+  returning next_at into retry_at;
+
+  if found then
+    update private.change_request_intake_slot
+      set lease_id = claim_id, expires_at = checked_at + interval '20 seconds'
+      where singleton;
+    delete from private.change_request_cooldowns
+      where next_at < checked_at - interval '1 day';
+    return 0;
+  end if;
+
+  select next_at into strict retry_at
+    from private.change_request_cooldowns
+    where visitor = visitor_key;
+
+  return greatest(1, ceil(extract(epoch from (retry_at - clock_timestamp())))::integer);
+end;
+$$;
+
+create or replace function public.create_delivery_task(
   p_context jsonb,
   p_analysis_summary text,
   p_submitted_at timestamptz,
@@ -132,14 +177,40 @@ declare
   v_repository text := lower(p_context->>'repository');
   v_issue integer := (p_context->>'issue')::integer;
   v_kind text := p_context->>'kind';
+  v_direct boolean := p_context->'version' = '3'::jsonb;
+  v_requested_id uuid;
+  v_existing_context jsonb;
+  v_approved_at timestamptz;
   v_criteria text;
   v_readiness text;
+  v_scope jsonb;
+  v_intake_expires_at timestamptz;
 begin
-  if p_context->'version' is distinct from '1'::jsonb or
+  if coalesce(p_context->'version' not in ('1'::jsonb, '2'::jsonb, '3'::jsonb), true) or
     v_kind is null or v_kind not in (
       'scoped-game-change', 'new-dependency', 'major-refactor', 'architecture-change', 'save-format-change'
-    ) or jsonb_typeof(p_context->'criteria') is distinct from 'array' then
+    ) or jsonb_typeof(p_context->'criteria') is distinct from 'array' or
+    (not v_direct and (v_issue is null or v_issue < 1)) then
     raise exception 'Invalid change request context' using errcode = '22023';
+  end if;
+
+  v_approved_at := (p_context->>'requesterApprovedAt')::timestamptz;
+  if p_context->'version' in ('2'::jsonb, '3'::jsonb) and (
+    p_context#>>'{story,asA}' is distinct from 'Pocket Courier player' or
+    p_context#>>'{story,iWant}' is distinct from p_context->>'proposal' or
+    nullif(btrim(p_context#>>'{story,soThat}'), '') is null or
+    v_approved_at is null or
+    (not v_direct and v_approved_at > p_submitted_at + interval '1 second') or
+    (v_direct and (v_approved_at < p_analyzed_at or v_approved_at > clock_timestamp() + interval '1 second'))
+  ) then
+    raise exception 'User story and requester approval are required' using errcode = '22023';
+  end if;
+
+  if v_direct then
+    v_requested_id := (p_context->>'taskId')::uuid;
+    if v_requested_id is null or p_context->'issue' is distinct from 'null'::jsonb then
+      raise exception 'Chat tasks require their own identity' using errcode = '22023';
+    end if;
   end if;
 
   if exists (
@@ -170,8 +241,40 @@ begin
     return v_task_id;
   end if;
 
-  insert into delivery.tasks (github_repository, github_issue_number)
-    values (v_repository, v_issue)
+  select expires_at into strict v_intake_expires_at
+    from private.change_request_intake_slot where singleton for update;
+
+  if v_direct then
+    select context into v_existing_context from delivery.change_requests where task_id = v_requested_id;
+    if found then
+      if (v_existing_context - 'requesterApprovedAt') is distinct from (p_context - 'requesterApprovedAt') then
+        raise exception 'A different version of this draft was already approved' using errcode = '22023';
+      end if;
+      return v_requested_id;
+    end if;
+  end if;
+
+  if v_intake_expires_at > clock_timestamp() then
+    raise exception 'A change request is being analyzed' using errcode = '55P03';
+  end if;
+
+  v_readiness := case
+    when v_kind <> 'scoped-game-change' then 'needs-engineer-approval'
+    when v_direct then 'ai-ready'
+    else 'needs-ai-ready'
+  end;
+
+  if v_readiness = 'ai-ready' then
+    v_scope := jsonb_build_object(
+      'summary', p_context->>'proposal',
+      'criteria', p_context->'criteria',
+      'writableFiles', jsonb_build_array('game/src/engine.ts', 'game/src/levels.ts', 'game/src/main.ts', 'game/src/style.css')
+    );
+  end if;
+
+  insert into delivery.tasks (id, github_repository, github_issue_number, stage)
+    values (coalesce(v_requested_id, gen_random_uuid()), v_repository, v_issue,
+      case when v_readiness = 'ai-ready' then 'Todo' else 'Triage' end)
     on conflict (github_repository, github_issue_number) do nothing
     returning id, created_at into v_task_id, v_created_at;
 
@@ -183,18 +286,30 @@ begin
   end if;
 
   insert into delivery.change_requests (
-    task_id, title, proposal, acceptance_criteria, analysis_summary, submitted_at, analyzed_at, accepted_at, context, readiness
+    task_id, title, proposal, acceptance_criteria, analysis_summary, submitted_at, analyzed_at, accepted_at, context, readiness, agent_scope
   ) values (
     v_task_id, p_context->>'title', p_context->>'proposal', v_criteria, p_analysis_summary,
     p_submitted_at, p_analyzed_at, v_created_at, p_context,
-    case when v_kind = 'scoped-game-change' then 'needs-ai-ready' else 'needs-engineer-approval' end
+    v_readiness, v_scope
   );
 
   insert into delivery.workflow_events (task_id, kind, actor, summary, occurred_at)
     values
       (v_task_id, 'request-submitted', 'visitor', 'A Pocket Courier change was requested.', p_submitted_at),
       (v_task_id, 'analysis-passed', 'intake', p_analysis_summary, p_analyzed_at),
-      (v_task_id, 'task-created', 'workflow', 'The GitHub issue was linked and the task was created.', v_created_at);
+      (v_task_id, 'task-created', 'workflow', case when v_direct then 'The approved task was saved.'
+        else 'The GitHub issue was linked and the task was created.' end, v_created_at);
+
+  if v_approved_at is not null then
+    insert into delivery.workflow_events (task_id, kind, actor, summary, occurred_at)
+      values (v_task_id, 'requester-approved', 'visitor', 'The requester approved the task story and acceptance criteria.',
+        v_approved_at);
+  end if;
+
+  if v_readiness = 'ai-ready' then
+    insert into delivery.workflow_events (task_id, kind, actor, summary, occurred_at)
+      values (v_task_id, 'ai-ready', 'workflow', 'The task is ready for the Dev Agent within the game source scope.', v_created_at);
+  end if;
 
   return v_task_id;
 end;

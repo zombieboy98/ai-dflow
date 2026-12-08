@@ -9,15 +9,53 @@ export const readinessLabels = {
 
 export type RequestReadiness = keyof typeof readinessLabels;
 
-export type ChangeRequestContext = Readonly<{
-  version: 1;
+export const playerRole = "Pocket Courier player" as const;
+
+export type UserStory = Readonly<{
+  asA: typeof playerRole;
+  iWant: string;
+  soThat: string;
+}>;
+
+type ChangeRequestFields = Readonly<{
   repository: string;
-  issue: number;
   title: string;
   proposal: string;
   kind: Exclude<ChangeRequestKind, "unsure">;
   criteria: readonly string[];
 }>;
+
+export type StoryChangeRequest = ChangeRequestFields &
+  Readonly<{
+    version: 2;
+    issue: number;
+    story: UserStory;
+    requesterApprovedAt: string;
+  }>;
+export type ChatChangeRequest = Omit<StoryChangeRequest, "version" | "issue"> &
+  Readonly<{ version: 3; issue: null; taskId: string }>;
+export type ChangeRequestContext =
+  | (ChangeRequestFields & Readonly<{ version: 1; issue: number }>)
+  | StoryChangeRequest
+  | ChatChangeRequest;
+
+export type TaskReference =
+  Readonly<{ issue: number }> | Readonly<{ issue: null; taskId: string }>;
+
+export function taskReference(request: ChangeRequestContext): TaskReference {
+  return request.version === 3
+    ? { issue: null, taskId: request.taskId }
+    : { issue: request.issue };
+}
+
+export function sameTaskReference(
+  left: TaskReference,
+  right: TaskReference,
+): boolean {
+  return left.issue === null
+    ? right.issue === null && left.taskId === right.taskId
+    : left.issue === right.issue;
+}
 
 export type AgentScope = Readonly<{
   summary: string;
@@ -49,6 +87,13 @@ function nonempty(value: unknown): value is string {
   return typeof value === "string" && value.trim() !== "";
 }
 
+export function isTaskId(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(value)
+  );
+}
+
 function stringList(value: unknown): string[] | null {
   return Array.isArray(value) && value.length > 0 && value.every(nonempty)
     ? value.map((item) => item.trim())
@@ -60,15 +105,12 @@ export function parseChangeContext(
 ): ChangeRequestContext | null {
   const data = asRecord(value);
   if (!data) return null;
-  const { version, repository, issue, title, proposal, kind } = data;
+  const { version, repository, issue, taskId, title, proposal, kind } = data;
   const criteria = stringList(data["criteria"]);
   if (
-    version !== 1 ||
+    (version !== 1 && version !== 2 && version !== 3) ||
     typeof repository !== "string" ||
     !/^[\w.-]+\/[\w.-]+$/.test(repository) ||
-    typeof issue !== "number" ||
-    !Number.isSafeInteger(issue) ||
-    issue < 1 ||
     !nonempty(title) ||
     !nonempty(proposal) ||
     !criteria ||
@@ -77,15 +119,47 @@ export function parseChangeContext(
     !Object.hasOwn(changeRequestKinds, kind)
   )
     return null;
-  return {
-    version,
+  const context = {
     repository,
-    issue,
     title: title.trim(),
     proposal: proposal.trim(),
     kind: kind as ChangeRequestContext["kind"],
     criteria,
   };
+  const identity =
+    version === 3
+      ? issue === null &&
+        isTaskId(taskId) &&
+        ({ version, issue, taskId } as const)
+      : typeof issue === "number" &&
+        Number.isSafeInteger(issue) &&
+        issue > 0 &&
+        ({ version, issue } as const);
+  if (!identity) return null;
+  if (identity.version === 1)
+    return { ...context, version: 1, issue: identity.issue };
+  const story = asRecord(data["story"]);
+  const requesterApprovedAt = data["requesterApprovedAt"];
+  if (
+    story?.["asA"] !== playerRole ||
+    story["iWant"] !== context.proposal ||
+    !nonempty(story["soThat"]) ||
+    typeof requesterApprovedAt !== "string" ||
+    !Number.isFinite(Date.parse(requesterApprovedAt))
+  )
+    return null;
+  const approved = {
+    ...context,
+    story: {
+      asA: playerRole,
+      iWant: context.proposal,
+      soThat: story["soThat"].trim(),
+    },
+    requesterApprovedAt,
+  };
+  return identity.version === 3
+    ? { ...approved, ...identity }
+    : { ...approved, version: 2, issue: identity.issue };
 }
 
 export function parseAgentScope(value: unknown): AgentScope | null {
@@ -113,12 +187,12 @@ export function parseTrackedChangeRequest(
   const request = parseChangeContext(data["request"]);
   const scope = parseAgentScope(data["scope"]);
   if (
-    typeof taskId !== "string" ||
-    !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(taskId) ||
+    !isTaskId(taskId) ||
     typeof status !== "string" ||
     !Object.hasOwn(readinessLabels, status) ||
     typeof engineerApproved !== "boolean" ||
     !request ||
+    (request.version === 3 && request.taskId !== taskId) ||
     (status === "ai-ready" ? !scope : data["scope"] !== null) ||
     ((status === "needs-ai-ready" || status === "ai-ready") &&
       requiresEngineerApproval(request.kind) &&

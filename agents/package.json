@@ -3,6 +3,11 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./intake": "./src/intake.ts",
+    "./responses-intake": "./src/responses-intake.ts",
+    "./responses-delivery": "./src/responses-delivery.ts"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit"
   },

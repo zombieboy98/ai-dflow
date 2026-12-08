@@ -12,7 +12,11 @@ import {
   nextAfterQa,
   type TaskApproval,
 } from "@ai-dflow/workflow/delivery";
-import type { AgentScope } from "@ai-dflow/contracts/change-request";
+import {
+  taskReference,
+  type AgentScope,
+  type TaskReference,
+} from "@ai-dflow/contracts/change-request";
 import { isAgentWritablePath } from "@ai-dflow/workflow/policy";
 import {
   isDeveloperGameTask,
@@ -74,12 +78,12 @@ type RunInput = Readonly<{
 const objectId = /^[a-f0-9]{40}$/;
 
 type AgentResult<Role extends AgentRole> =
-  | Readonly<{
-      status: "completed";
-      issue: number;
-      head: string;
-      output: AgentOutputs[Role];
-    }>
+  | (TaskReference &
+      Readonly<{
+        status: "completed";
+        head: string;
+        output: AgentOutputs[Role];
+      }>)
   | Readonly<{
       status: "outside-context";
       reply: typeof OUTSIDE_CONTEXT_REPLY;
@@ -193,7 +197,7 @@ export async function runAgent<Role extends AgentRole>(
         "Review findings must refer to lines in the assigned diff",
       );
     }
-    return { status: "completed", issue: task.issue, head, output };
+    return { status: "completed", ...taskReference(task), head, output };
   } finally {
     active = false;
   }

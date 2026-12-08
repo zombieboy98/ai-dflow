@@ -22,6 +22,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { createResponsesDeliveryAdapter } from "../agents/src/responses-delivery.ts";
 import { runAgent, type AgentAdapter } from "../agents/src/runner.ts";
 import {
   firstUndoCandidate,
@@ -33,6 +34,9 @@ import {
 } from "../qa/fixtures/undo.ts";
 import { readChanges } from "./git-changes.ts";
 
+const modelAdapter = process.argv.includes("--models")
+  ? createResponsesDeliveryAdapter(process.env["OPENAI_API_KEY"] ?? "")
+  : null;
 const root = resolve(import.meta.dirname, "..");
 const reports = join(root, "test-results", "undo");
 mkdirSync(reports, { recursive: true });
@@ -276,6 +280,22 @@ const reviewer: AgentAdapter = async (_request, invoke) => {
   return { verdict: "approve", findings: [] };
 };
 
+function changedLines(diff: string): Set<number> {
+  const lines = new Set<number>();
+  let line = 0;
+  for (const entry of diff.split("\n")) {
+    const start = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(entry)?.[1];
+    if (start) {
+      line = Number(start);
+    } else if (line > 0 && entry.startsWith("+")) {
+      lines.add(line++);
+    } else if (line > 0 && entry.startsWith(" ")) {
+      line++;
+    }
+  }
+  return lines;
+}
+
 try {
   mkdirSync(candidateGame);
   copyFileSync(
@@ -311,7 +331,7 @@ try {
     "First undo candidate",
   );
   const failure = testCandidate(firstHead, "first");
-  await runAgent("qa", { ...start, head: firstHead }, qa, {
+  await runAgent("qa", { ...start, head: firstHead }, modelAdapter ?? qa, {
     observeCandidate: () => failure,
   });
   if (
@@ -331,7 +351,7 @@ try {
       head: firstHead,
       repair: { evidence: failure, priorAttempts: 0 },
     },
-    developer,
+    modelAdapter ?? developer,
     tools,
   );
   if (repair.status !== "completed") {
@@ -343,14 +363,18 @@ try {
     "Repair undo parcel restoration",
   );
   const passing = testCandidate(fixedHead, "repair");
-  await runAgent("qa", { ...start, head: fixedHead }, qa, {
+  await runAgent("qa", { ...start, head: fixedHead }, modelAdapter ?? qa, {
     observeCandidate: () => passing,
   });
+  const reviewedDiff = tools.readCandidateDiff(fixedHead);
   const review = await runAgent(
     "reviewer",
     { ...start, head: fixedHead },
-    reviewer,
-    tools,
+    modelAdapter ?? reviewer,
+    {
+      readCandidateDiff: () => reviewedDiff,
+      reviewLines: new Map([[gameEntry, changedLines(reviewedDiff)]]),
+    },
   );
   if (review.status !== "completed") {
     throw new Error(review.reply);
@@ -360,14 +384,13 @@ try {
     head: fixedHead,
     approval,
     review: {
-      issue: review.issue,
-      head: review.head,
+      ...review,
       verdict: review.output.verdict,
     },
     qa: passing,
     requiredChecksHead: passing.outcome === "passed" ? fixedHead : null,
   });
-  console.log(`QA and fixture review passed on ${expectedHead.slice(0, 7)}.`);
+  console.log(`QA and review passed on ${expectedHead.slice(0, 7)}.`);
   console.log(`Local evidence: ${runReports}`);
 } catch (error) {
   console.error(`Undo demo evidence: ${runReports}`);

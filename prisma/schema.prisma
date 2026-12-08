@@ -6,7 +6,7 @@ datasource db {
 model Task {
   id                String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   githubRepository  String          @map("github_repository")
-  githubIssueNumber Int             @map("github_issue_number")
+  githubIssueNumber Int?            @map("github_issue_number")
   githubPrNumber    Int?            @map("github_pr_number")
   stage             String          @default("Triage")
   headSha           String?         @map("head_sha")

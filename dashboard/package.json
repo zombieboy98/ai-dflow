@@ -10,6 +10,7 @@
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
+    "@ai-dflow/agents": "workspace:*",
     "@ai-dflow/contracts": "workspace:*",
     "@ai-dflow/workflow": "workspace:*",
     "next": "16.5.1",
