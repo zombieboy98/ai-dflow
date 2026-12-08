@@ -165,6 +165,38 @@ void test("dashboard dispatch uses an Actions-only token and targets the saved t
   ]);
 });
 
+void test("dispatch distinguishes a truncated PEM from a missing GitHub installation", async () => {
+  const credentials = {
+    appId: "12",
+    installationId: "34",
+    privateKey: "-----BEGIN RSA PRIVATE KEY-----",
+  };
+  await assert.rejects(
+    requestDeveloperWorkflow("example/game", taskId, credentials, () => {
+      assert.fail("A malformed key must fail before the GitHub request");
+    }),
+    /complete RSA PEM/,
+  );
+
+  const { privateKey } = generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    privateKeyEncoding: { format: "pem", type: "pkcs8" },
+    publicKeyEncoding: { format: "pem", type: "spki" },
+  });
+  await assert.rejects(
+    requestDeveloperWorkflow(
+      "example/game",
+      taskId,
+      { ...credentials, privateKey },
+      () =>
+        Promise.resolve(
+          Response.json({ message: "Not Found" }, { status: 404 }),
+        ),
+    ),
+    /installation was not found/,
+  );
+});
+
 void test("task history measures intake and each recorded attempt without counting gaps", () => {
   const time = (minute: string) => `2026-12-08T09:${minute}:00Z`;
   const event = (kind: string, minute: string): RecordedTaskEvent => ({

@@ -1,5 +1,26 @@
-import { createSign } from "node:crypto";
+import { createPrivateKey, createSign } from "node:crypto";
 import { asRecord } from "@ai-dflow/contracts/change-request";
+
+class GitHubRequestError extends Error {
+  readonly status: number;
+
+  constructor(status: number) {
+    super("GitHub returned HTTP " + status);
+    this.status = status;
+  }
+}
+
+function readAppKey(value: string) {
+  try {
+    const key = createPrivateKey(value);
+    if (key.asymmetricKeyType === "rsa") return key;
+  } catch {
+    throw new Error(
+      "GitHub App private key must be a complete RSA PEM. Quote the multiline value in a local .env file.",
+    );
+  }
+  throw new Error("GitHub App private key must be an RSA key.");
+}
 
 export async function githubRequest(
   path: string,
@@ -19,7 +40,7 @@ export async function githubRequest(
     signal: AbortSignal.timeout(5000),
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
-  if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status}`);
+  if (!response.ok) throw new GitHubRequestError(response.status);
   return response;
 }
 
@@ -50,13 +71,20 @@ export async function requestInstallationToken(
     encode({ iat: now - 60, exp: now + 540, iss: appId });
   const signature = createSign("RSA-SHA256")
     .update(payload)
-    .sign(privateKey, "base64url");
+    .sign(readAppKey(privateKey), "base64url");
   const response = await githubRequest(
     `app/installations/${installationId}/access_tokens`,
     payload + "." + signature,
     { repositories: [name], permissions },
     send,
-  );
+  ).catch((error: unknown) => {
+    if (error instanceof GitHubRequestError && error.status === 404) {
+      throw new Error(
+        "GitHub App installation was not found. Install the app on the target repository and check the installation ID.",
+      );
+    }
+    throw error;
+  });
   const token = asRecord(await response.json())?.["token"];
   if (typeof token !== "string" || !token)
     throw new Error("Invalid GitHub installation token response");
