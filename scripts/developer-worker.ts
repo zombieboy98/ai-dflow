@@ -12,6 +12,7 @@ import {
   readDeveloperTask,
   releaseDeveloperRun,
 } from "../dashboard/src/services/developer-run-service.ts";
+import { pendingDeliveryRecovery } from "../dashboard/src/services/release-service.ts";
 import {
   candidateCommit,
   git,
@@ -106,8 +107,18 @@ async function prepare() {
   }
   const api = github(setting("GH_TOKEN"));
   const base = sha(await branchHead(api, baseBranch));
+  const recovery =
+    reviewId === null
+      ? await pendingDeliveryRecovery(approval.taskId, repository)
+      : null;
   let parent = base;
-  let review;
+  let review = recovery
+    ? {
+        head: base,
+        summary: `${recovery.summary}\nEvidence: ${recovery.evidence}`,
+        comments: [] as readonly { path: string; body: string }[],
+      }
+    : undefined;
   if (reviewId !== null) {
     if (!pr || !head)
       throw new Error("Review fixes require a linked pull request");
@@ -138,7 +149,7 @@ async function prepare() {
       approval.taskId,
       runId,
       reviewId,
-      review?.head ?? null,
+      reviewId === null ? null : (review?.head ?? null),
     ))
   ) {
     throw new Error(
@@ -167,8 +178,9 @@ async function prepare() {
       parent,
       createdAt: new Date().toISOString(),
       runId,
-      pr: review ? pr : null,
+      pr: reviewId === null ? null : pr,
       reviewId,
+      ...(recovery ? { recoveryHead: recovery.head } : {}),
       edits: result.output.edits,
     };
     const candidateHead = candidateCommit(candidate);
@@ -263,7 +275,7 @@ async function openOrFindDraft(
         draft: true,
       }),
     );
-  if (pull["draft"] !== true)
+  if (pull["draft"] !== true && !candidate.recoveryHead)
     throw new Error("New developer work requires a draft pull request");
   return pull;
 }
@@ -282,7 +294,17 @@ async function publish(candidate: Awaited<ReturnType<typeof loadCandidate>>) {
   const api = github(token);
   const branch = branchFor(candidate.approval.taskId);
   const remoteHead = await branchHead(api, branch);
-  const previous = candidate.pr === null ? null : candidate.parent;
+  const recovery = candidate.recoveryHead
+    ? await pendingDeliveryRecovery(candidate.approval.taskId, repository)
+    : null;
+  if (candidate.recoveryHead && recovery?.head !== candidate.recoveryHead)
+    throw new Error("The delivery recovery no longer owns the task");
+  const previous =
+    candidate.pr === null
+      ? remoteHead === null
+        ? null
+        : (candidate.recoveryHead ?? null)
+      : candidate.parent;
   if (remoteHead !== candidate.head && remoteHead !== previous)
     throw new Error("The worker branch changed after preparation");
 

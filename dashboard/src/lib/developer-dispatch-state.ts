@@ -4,6 +4,7 @@ export const developerDispatchEvents = [
   "developer-dispatch-failed",
   "development-started",
   "development-failed",
+  "delivery-recovery-queued",
 ] as const;
 
 export type DeveloperDispatchEvent = (typeof developerDispatchEvents)[number];
@@ -17,6 +18,7 @@ export function canResumeDeveloper(
     (kind === null ||
       kind === "developer-dispatch-failed" ||
       kind === "developer-dispatch-queued" ||
+      kind === "delivery-recovery-queued" ||
       kind === "development-failed")
   );
 }

@@ -1,0 +1,165 @@
+name: Merge and release
+
+on:
+  workflow_call:
+    inputs:
+      task_id:
+        required: true
+        type: string
+      head:
+        required: true
+        type: string
+    secrets:
+      DATABASE_URL:
+        required: true
+      DEV_DISPATCH_PRIVATE_KEY:
+        required: true
+  workflow_dispatch:
+    inputs:
+      task_id:
+        description: Active delivery task that passed acceptance testing.
+        required: true
+        type: string
+      head:
+        description: Exact reviewed and tested PR commit.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+  statuses: read
+
+concurrency:
+  group: delivery-release-${{ inputs.task_id }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TASK_ID: ${{ inputs.task_id }}
+  RELEASE_HEAD: ${{ inputs.head }}
+  GAME_ORIGIN: ${{ vars.GAME_ORIGIN }}
+  GITHUB_REPOSITORY_URL: https://github.com/${{ github.repository }}
+
+jobs:
+  merge:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.merge.outputs.merge }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/node-workspace
+      - id: merge
+        run: node scripts/release-worker.ts merge
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GH_TOKEN: ${{ github.token }}
+          DEV_DISPATCH_APP_ID: ${{ vars.DEV_DISPATCH_APP_ID }}
+          DEV_DISPATCH_INSTALLATION_ID: ${{ vars.DEV_DISPATCH_INSTALLATION_ID }}
+          DEV_DISPATCH_PRIVATE_KEY: ${{ secrets.DEV_DISPATCH_PRIVATE_KEY }}
+
+  build:
+    needs: merge
+    if: needs.merge.outputs.commit != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      result: ${{ steps.verify.outcome }}
+      diagnostic: ${{ steps.verify.outputs.diagnostic }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ needs.merge.outputs.commit }}
+          persist-credentials: false
+      - uses: ./.github/actions/node-workspace
+      - id: verify
+        run: |
+          if ! pnpm check > "$DELIVERY_FAILURE_LOG" 2>&1; then
+            cat "$DELIVERY_FAILURE_LOG"
+            node scripts/release/diagnostic.ts
+            exit 1
+          fi
+          cat "$DELIVERY_FAILURE_LOG"
+        env:
+          DELIVERY_FAILURE_LOG: ${{ runner.temp }}/release-build.log
+
+  record-build:
+    needs: [merge, build]
+    if: always() && needs.merge.outputs.commit != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/node-workspace
+      - run: node scripts/release-worker.ts build
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DEV_DISPATCH_APP_ID: ${{ vars.DEV_DISPATCH_APP_ID }}
+          DEV_DISPATCH_INSTALLATION_ID: ${{ vars.DEV_DISPATCH_INSTALLATION_ID }}
+          DEV_DISPATCH_PRIVATE_KEY: ${{ secrets.DEV_DISPATCH_PRIVATE_KEY }}
+          RELEASE_MERGE_SHA: ${{ needs.merge.outputs.commit }}
+          RELEASE_BUILD_RESULT: ${{ needs.build.outputs.result || 'skipped' }}
+          RELEASE_DIAGNOSTIC: ${{ needs.build.outputs.diagnostic }}
+
+  production:
+    needs: [merge, record-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    outputs:
+      deployment: ${{ steps.deployment.outcome }}
+      smoke: ${{ steps.smoke.outcome }}
+      diagnostic: ${{ steps.smoke.outputs.diagnostic }}
+    env:
+      RELEASE_MERGE_SHA: ${{ needs.merge.outputs.commit }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/node-workspace
+      - id: deployment
+        run: node scripts/release/wait-for-site.ts
+      - run: pnpm exec playwright install --with-deps chromium
+      - id: smoke
+        run: |
+          if ! pnpm exec playwright test --config qa/release.config.ts > "$DELIVERY_FAILURE_LOG" 2>&1; then
+            cat "$DELIVERY_FAILURE_LOG"
+            node scripts/release/diagnostic.ts
+            exit 1
+          fi
+          cat "$DELIVERY_FAILURE_LOG"
+        env:
+          DELIVERY_FAILURE_LOG: ${{ runner.temp }}/release-smoke.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: production-smoke-${{ github.run_attempt }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  record-release:
+    needs: [merge, record-build, production]
+    if: always() && needs.record-build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/node-workspace
+      - run: node scripts/release-worker.ts production
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DEV_DISPATCH_APP_ID: ${{ vars.DEV_DISPATCH_APP_ID }}
+          DEV_DISPATCH_INSTALLATION_ID: ${{ vars.DEV_DISPATCH_INSTALLATION_ID }}
+          DEV_DISPATCH_PRIVATE_KEY: ${{ secrets.DEV_DISPATCH_PRIVATE_KEY }}
+          RELEASE_MERGE_SHA: ${{ needs.merge.outputs.commit }}
+          RELEASE_DEPLOYMENT_RESULT: ${{ needs.production.outputs.deployment || 'skipped' }}
+          RELEASE_SMOKE_RESULT: ${{ needs.production.outputs.smoke || 'skipped' }}
+          RELEASE_DIAGNOSTIC: ${{ needs.production.outputs.diagnostic }}

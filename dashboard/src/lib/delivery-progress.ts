@@ -21,6 +21,12 @@ export type DeliveryProgress = Readonly<{
   canResumeDeveloper?: boolean;
   codeReview?: CodeReviewProgress | null;
   qa?: "running" | "smoke-passed" | "acceptance-passed" | "failed" | null;
+  releaseStatus?:
+    | "merge-waiting-approval"
+    | "merge-failed"
+    | "build-failed"
+    | "release-failed"
+    | null;
   hasBuild: boolean;
   dispatch: "queued" | "failed" | "run-failed" | null;
 }>;
@@ -107,6 +113,7 @@ export function projectDeliveryFlow(
   const pastReview = testing || deploying || released;
   const approved = progress?.codeReview?.status === "approved";
   const acceptancePassed = testing && progress?.qa === "acceptance-passed";
+  const releaseStatus = progress?.releaseStatus;
   const steps: Record<DeliveryStep, Step> = {
     "Change request":
       saved || analyzing || conversation || analysis
@@ -167,20 +174,28 @@ export function projectDeliveryFlow(
     Merge:
       deploying || released
         ? complete("Merged")
-        : acceptancePassed
-          ? pending()
-          : idle,
+        : acceptancePassed && releaseStatus === "merge-failed"
+          ? attention("Retry needed")
+          : acceptancePassed && releaseStatus === "merge-waiting-approval"
+            ? pending("Waiting for QA approval")
+            : acceptancePassed
+              ? pending()
+              : idle,
     Build:
       released || progress?.hasBuild
         ? complete("Built")
-        : deploying
-          ? current("In progress")
-          : idle,
+        : deploying && releaseStatus === "build-failed"
+          ? attention("Retry needed")
+          : deploying
+            ? current("In progress")
+            : idle,
     Release: released
       ? complete("Released")
-      : deploying && progress?.hasBuild
-        ? current("In progress")
-        : idle,
+      : deploying && releaseStatus === "release-failed"
+        ? attention("Retry needed")
+        : deploying && progress?.hasBuild
+          ? current("In progress")
+          : idle,
   };
   return steps;
 }
@@ -236,14 +251,23 @@ export function deliveryStatus({
           return "Pull request ready for code review";
       }
     case "Testing":
-      if (progress.qa === "acceptance-passed")
+      if (progress.qa === "acceptance-passed") {
+        if (progress.releaseStatus === "merge-failed")
+          return "Merge is waiting for a retry";
+        if (progress.releaseStatus === "merge-waiting-approval")
+          return "Waiting for QA to approve the pull request";
         return "Acceptance criteria passed. Waiting for merge";
+      }
       if (progress.qa === "smoke-passed")
         return "Smoke tests passed. Acceptance testing is pending";
       return progress.qa === "failed"
         ? "QA browser checks need attention"
         : "QA is in progress";
     case "Deploying":
+      if (progress.releaseStatus === "build-failed")
+        return "Build verification failed";
+      if (progress.releaseStatus === "release-failed")
+        return "Production release is waiting for a retry";
       return progress.hasBuild
         ? "Release is in progress"
         : "Build is in progress";

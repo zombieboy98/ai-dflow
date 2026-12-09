@@ -12,6 +12,8 @@ on:
     secrets:
       DATABASE_URL:
         required: true
+      DEV_DISPATCH_PRIVATE_KEY:
+        required: true
   workflow_dispatch:
     inputs:
       task_id:
@@ -26,6 +28,8 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  checks: read
+  statuses: read
 
 env:
   QA_TASK_ID: ${{ inputs.task_id }}
@@ -113,6 +117,8 @@ jobs:
     if: always() && needs.claim.outputs.claimed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      accepted: ${{ steps.record.outputs.accepted }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -129,10 +135,51 @@ jobs:
           path: ${{ runner.temp }}/hosted-qa
       - run: npm install --global pnpm@10.34.9
       - run: pnpm install --frozen-lockfile
-      - run: node scripts/qa-worker.ts finish
+      - id: record
+        run: node scripts/qa-worker.ts finish
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GH_TOKEN: ${{ github.token }}
           QA_SMOKE_RESULT: ${{ needs.smoke.outputs.smoke || 'skipped' }}
           QA_ACCEPTANCE_RESULT: ${{ needs.smoke.outputs.acceptance || 'skipped' }}
           QA_ARTIFACT_ID: ${{ needs.smoke.outputs.artifact }}
+
+  approve:
+    needs: [claim, record]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (needs.record.outputs.accepted == 'true' ||
+      (needs.claim.result == 'success' && needs.claim.outputs.claimed != 'true' && needs.record.result == 'skipped'))
+    permissions:
+      contents: read
+      pull-requests: write
+    concurrency:
+      group: qa-approval-${{ inputs.task_id }}-${{ inputs.head }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      approved: ${{ steps.approve.outputs.approved }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/node-workspace
+      - id: approve
+        run: node scripts/release-worker.ts approve
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TASK_ID: ${{ inputs.task_id }}
+          RELEASE_HEAD: ${{ inputs.head }}
+
+  release:
+    needs: approve
+    if: needs.approve.outputs.approved == 'true'
+    uses: ./.github/workflows/release.yml
+    with:
+      task_id: ${{ inputs.task_id }}
+      head: ${{ inputs.head }}
+    secrets:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      DEV_DISPATCH_PRIVATE_KEY: ${{ secrets.DEV_DISPATCH_PRIVATE_KEY }}

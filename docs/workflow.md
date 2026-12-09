@@ -74,7 +74,7 @@ Successful Developer publication starts Code Reviewer for the exact PR commit. T
 
 Pull requests targeting `main` also get a review when opened, reopened, marked ready, or updated. Same-repository branches in the reserved `agent/<task-id>` namespace use the Developer handoff. Other pull requests use their title, description, and changed files from GitHub. The workflow checks out the trusted base and treats the submitted patch as data, including for forks. It rechecks the PR head before publishing. Incomplete or oversized diffs require manual review.
 
-The hosted sequence is Code review → QA → Merge. PR reviews currently post a verdict as a GitHub review comment. Official approval and merge automation remain separate integration work.
+The hosted sequence is Code review → QA → Merge. The reviewer provides a verdict and findings as a review comment. QA submits the formal GitHub approval after all acceptance criteria pass. GitHub enforces any additional formal review requirements configured on the base branch.
 
 **Retry code review** appears if the reviewer has not claimed the commit after 60 seconds, if a queued or failed attempt has aged 60 seconds, or if a running claim expires after 15 minutes. The database reserves the retry for the current task and commit and accepts only one live review claim. Completed reviews stay attached to their commit. A new published fix starts a fresh review.
 
@@ -84,7 +84,9 @@ Apply [QA worker SQL](../supabase/setup/qa_worker.sql) after the Code Reviewer S
 
 The smoke test checks movement, parcel delivery, level unlock, and progress persistence. QA also reads the acceptance criteria approved in the task. The first browser checks cover the pink courier's gameplay appearance and visible marker in light and dark themes. Tests run from trusted workflow code against the reviewed game. Acceptance passes only when every approved criterion has coverage and passes on both desktop and mobile. Unsupported criteria remain pending. To test an already-reviewed task or retry a failed run, open **Actions → QA smoke tests → Run workflow** on `main` and provide the task ID and reviewed commit SHA.
 
-After QA acceptance passes, the delivery flow shows Merge as pending. The merge step must recheck the exact PR head, the current base, required checks, and engineer approvals. Conflict fixes belong to Developer and return the new commit to Code review and QA. Build or release failures belong to Developer as follow-up work with links to the failed run. Automated merge and release recovery remain separate implementation work.
+After QA acceptance passes, a trusted QA job marks the PR ready and submits a GitHub approval for the tested commit. Once GitHub confirms the approval, QA calls the merge workflow directly. The merge workflow checks that the QA approval and tested head are still current, verifies mergeability against `main`, and requires the Change scope and Verify checks.
+
+Enable **Allow GitHub Actions to create and approve pull requests** under the GitHub repository’s **Settings → Actions → General → Workflow permissions**. The QA job uses GitHub Actions to approve the PR because the Developer publishing App authored it. Enable strict up-to-date checks on `main` and keep the delivery App out of the ruleset bypass list. [GitHub Actions repository settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository)
 
 ## Enforce the patch boundary
 
@@ -98,6 +100,10 @@ The command checks changed paths and file modes from the merge base. It accepts 
 
 An engineer handles approved changes outside the agent's write scope through the protected PR path. On a protected-path PR, an engineer listed in `ENGINEER_LOGINS` approves the exact commit in GitHub. An owner, member, or collaborator then posts `/check-policy` on the PR to refresh its status. Run the same command again if that review is withdrawn. A new commit reruns policy automatically and requires fresh approval. The policy workflow runs from the default branch and reads Git objects without executing the candidate code.
 
-## Verify a live release
+## Merge, build, and verify a live release
 
-The first hosted walkthrough will add one-step undo. QA should catch a missing parcel after undo, publish the failure evidence, and rerun the same test after the developer fixes the PR. The reviewer and QA results must refer to the current PR head. The merge request must use that head as a precondition. The Released stage requires a successful smoke test against the expected game build at its production URL.
+Apply [Release worker SQL](../supabase/setup/release_worker.sql) after QA setup. Add `GAME_ORIGIN` as a GitHub Actions repository variable with the public HTTPS origin of the production game. Keep Vercel’s Git integration enabled on `main` and enable the game project's Vercel system environment variables so its build can report `VERCEL_GIT_COMMIT_SHA`. [Vercel Git integration](https://vercel.com/docs/git)
+
+The workflow merges the exact reviewed PR head, checks the merged commit, and waits for Vercel to serve that commit. The production browser test completes a delivery. A passing run tags the commit and records the release with a link to the game.
+
+Conflicts, build verification failures, and browser failures on the expected production commit queue Developer recovery within the approved game scope. The Developer creates a fresh candidate from current `main`, and its new commit goes back through review and QA. The workflow records failure evidence and allows up to two automated repairs. Missing checks, required approvals, and deployment availability use a manual workflow retry after the blocker is resolved. To retry an already accepted task, open **Actions → Merge and release → Run workflow** on `main` with its task ID and tested PR head.

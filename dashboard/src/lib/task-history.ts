@@ -66,6 +66,13 @@ const eventTitles: Readonly<Record<string, string>> = {
   "qa-smoke-failed": "QA smoke tests failed",
   "qa-acceptance-passed": "QA acceptance criteria passed",
   "qa-acceptance-failed": "QA acceptance checks failed",
+  "pr-merged": "Pull request merged",
+  "build-passed": "Build verification passed",
+  "merge-failed": "Merge failed",
+  "merge-waiting-approval": "Waiting for QA approval",
+  "build-failed": "Build verification failed",
+  "release-failed": "Release verification failed",
+  "delivery-recovery-queued": "Developer recovery queued",
 };
 
 const completedEvents = new Set([
@@ -81,6 +88,8 @@ const completedEvents = new Set([
   "code-review-approved",
   "qa-smoke-passed",
   "qa-acceptance-passed",
+  "pr-merged",
+  "build-passed",
   "task-released",
 ]);
 
@@ -101,17 +110,21 @@ function verificationLink(event: RecordedTaskEvent) {
   const url = URL.parse(event.evidenceUrl);
   if (!url || url.protocol !== "https:" || url.username || url.password)
     return undefined;
-  const label = url.hash.startsWith("#pullrequestreview-")
-    ? "View code review"
-    : event.kind === "draft-pr-opened" || event.kind === "review-fixes-pushed"
-      ? "View pull request"
-      : event.actor === "qa" && url.pathname.includes("/artifacts/")
-        ? "View QA evidence"
-        : url.pathname.includes("/actions/runs/")
-          ? "View workflow run"
-          : event.actor === "qa"
+  const label =
+    event.kind === "task-released"
+      ? "View released game"
+      : url.hash.startsWith("#pullrequestreview-")
+        ? "View code review"
+        : event.kind === "draft-pr-opened" ||
+            event.kind === "review-fixes-pushed"
+          ? "View pull request"
+          : event.actor === "qa" && url.pathname.includes("/artifacts/")
             ? "View QA evidence"
-            : "View evidence";
+            : url.pathname.includes("/actions/runs/")
+              ? "View workflow run"
+              : event.actor === "qa"
+                ? "View QA evidence"
+                : "View evidence";
   return { label, url: url.href };
 }
 

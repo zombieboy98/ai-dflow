@@ -19,6 +19,7 @@ export type CandidateInput = Readonly<{
   runId: string;
   pr: number | null;
   reviewId: string | null;
+  recoveryHead?: string;
   edits: readonly FileEdit[];
 }>;
 
@@ -117,13 +118,16 @@ export function parseCandidate(value: unknown) {
   const createdAt = string(data["createdAt"]);
   const runId = string(data["runId"]);
   const reviewId = data["reviewId"] === null ? null : string(data["reviewId"]);
+  const recoveryHead =
+    data["recoveryHead"] === undefined ? undefined : sha(data["recoveryHead"]);
   const pr = data["pr"] === null ? null : number(data["pr"]);
   if (
     !approval ||
     !/^\d+$/.test(runId) ||
     (reviewId !== null && !/^\d+$/.test(reviewId)) ||
     new Date(createdAt).toISOString() !== createdAt ||
-    (reviewId === null) !== (pr === null)
+    (reviewId === null) !== (pr === null) ||
+    (recoveryHead !== undefined && pr !== null)
   ) {
     throw new Error("Invalid developer candidate manifest");
   }
@@ -136,6 +140,7 @@ export function parseCandidate(value: unknown) {
     createdAt,
     runId,
     reviewId,
+    ...(recoveryHead ? { recoveryHead } : {}),
     pr,
     base,
     parent,

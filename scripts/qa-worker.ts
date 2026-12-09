@@ -114,6 +114,8 @@ switch (process.argv[2]) {
     if (!finished) throw new Error("QA no longer owns the reviewed commit");
     if (result.outcome !== "passed")
       throw new Error("The required QA browser checks did not pass");
+    if (acceptance === "passed")
+      await appendFile(setting("GITHUB_OUTPUT"), "accepted=true\n");
     break;
   }
   default:

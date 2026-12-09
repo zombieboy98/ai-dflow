@@ -31,7 +31,7 @@ export function reserveDeveloperDispatch(
       ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1`;
       const eligible =
         mode === "initial"
-          ? !last
+          ? !last || last.kind === "delivery-recovery-queued"
           : canResumeDeveloper(
               last?.kind ?? null,
               last?.elapsed_seconds ?? task.elapsed_seconds,

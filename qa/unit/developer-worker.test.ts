@@ -7,6 +7,12 @@ import { reviewPullRequest } from "../../agents/src/responses-delivery.ts";
 import { parseSmokeReport } from "../../scripts/qa/smoke-report.ts";
 import { acceptancePlan } from "../acceptance-plan.ts";
 import {
+  approveQaCommit,
+  hasReleaseApproval,
+  requiredChecks,
+} from "../../scripts/release/github.ts";
+import { productionOrigin, servesCommit } from "../../scripts/release/site.ts";
+import {
   taskHistory,
   type RecordedTaskEvent,
 } from "../../dashboard/src/lib/task-history.ts";
@@ -30,6 +36,122 @@ const path = "game/src/style.css";
 const taskId = "d39c3ae9-f55a-4cd6-b842-815bc8fd0b1e";
 const head = "a".repeat(40);
 const reviewer = { login: "engineer", type: "User" };
+
+void test("merge recognizes only QA's official approval on the acceptance-tested head", async () => {
+  const pull = "repos/example/game/pulls/7";
+  const qaBot = { login: "github-actions[bot]" };
+  const body = `AI-DFlow QA acceptance for ${taskId} at ${head}`;
+  const reviews: object[] = [
+    { user: qaBot, state: "COMMENTED", commit_id: head, body },
+    { user: qaBot, state: "APPROVED", commit_id: "b".repeat(40), body },
+  ];
+  let approvals = 0;
+  const api = (endpoint: string, method = "GET", payload?: object) => {
+    if (method === "GET") return Promise.resolve([...reviews]);
+    assert.equal(endpoint, `${pull}/reviews`);
+    assert.equal(method, "POST");
+    assert.ok(
+      payload &&
+        "event" in payload &&
+        "commit_id" in payload &&
+        "body" in payload,
+    );
+    assert.equal(payload.event, "APPROVE");
+    assert.equal(payload.commit_id, head);
+    assert.equal(
+      typeof payload.body === "string" && payload.body.startsWith(body),
+      true,
+    );
+    approvals++;
+    const approved = { user: qaBot, state: "APPROVED", commit_id: head, body };
+    reviews.push(approved);
+    return Promise.resolve(approved);
+  };
+  assert.equal(await hasReleaseApproval(api, pull, taskId, head), false);
+  await approveQaCommit(
+    api,
+    pull,
+    taskId,
+    head,
+    "https://github.com/example/game/actions/runs/4",
+  );
+  await approveQaCommit(
+    api,
+    pull,
+    taskId,
+    head,
+    "https://github.com/example/game/actions/runs/4",
+  );
+  assert.equal(await hasReleaseApproval(api, pull, taskId, head), true);
+  assert.equal(approvals, 1);
+  reviews.push({ user: qaBot, state: "DISMISSED", commit_id: head, body });
+  assert.equal(await hasReleaseApproval(api, pull, taskId, head), false);
+});
+
+void test("release requires trusted scope and verification checks for the current PR", async () => {
+  const testMerge = "b".repeat(40);
+  const repository = "example/game";
+  const scope = {
+    context: "policy/change-scope",
+    state: "success",
+    creator: { login: "github-actions[bot]" },
+  };
+  const check = {
+    head_sha: testMerge,
+    name: "lint, types, tests and builds",
+    conclusion: "success",
+    status: "completed",
+    app: { slug: "github-actions" },
+  };
+  const api = (status: object, run: object) => (endpoint: string) =>
+    Promise.resolve(
+      endpoint.includes("/status")
+        ? { statuses: [status] }
+        : { check_runs: [run] },
+    );
+  await requiredChecks(api(scope, check), repository, head, testMerge);
+  await assert.rejects(
+    requiredChecks(
+      api({ ...scope, creator: { login: "other" } }, check),
+      repository,
+      head,
+      testMerge,
+    ),
+    /scope check/,
+  );
+  await assert.rejects(
+    requiredChecks(
+      api(scope, { ...check, head_sha: "c".repeat(40) }),
+      repository,
+      head,
+      testMerge,
+    ),
+    /Verify check/,
+  );
+});
+
+void test("production release evidence must identify the expected commit", async () => {
+  const site = productionOrigin("https://game.example.com/");
+  assert.throws(() => productionOrigin("https://game.example.com/preview"));
+  assert.throws(() => productionOrigin("http://game.example.com"));
+  assert.equal(
+    await servesCommit(site, head, (url) => {
+      assert.ok(url instanceof URL);
+      assert.equal(
+        url.href,
+        `https://game.example.com/release.json?commit=${head}`,
+      );
+      return Promise.resolve(Response.json({ commit: head }));
+    }),
+    true,
+  );
+  assert.equal(
+    await servesCommit(site, head, () =>
+      Promise.resolve(Response.json({ commit: "b".repeat(40) })),
+    ),
+    false,
+  );
+});
 
 void test("the acceptance plan keeps unsupported approved criteria pending", () => {
   assert.deepEqual(

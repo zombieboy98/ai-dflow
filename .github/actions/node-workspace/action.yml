@@ -1,0 +1,13 @@
+name: Set up the Node workspace
+description: Install the pinned Node runtime and project dependencies.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      with:
+        node-version-file: .node-version
+        package-manager-cache: false
+    - run: npm install --global pnpm@10.34.9
+      shell: bash
+    - run: pnpm install --frozen-lockfile
+      shell: bash
