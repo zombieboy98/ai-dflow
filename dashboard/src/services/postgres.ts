@@ -10,14 +10,14 @@ export class DeliveryDatabaseError extends Error {
 }
 
 let connection: postgres.Sql | undefined;
+let taskBoardConnection: postgres.Sql | undefined;
 
-function database() {
-  if (connection) return connection;
+function connectDatabase() {
   const value = process.env["DATABASE_URL"];
-  if (!value) throw new DeliveryDatabaseError(undefined);
+  if (!value) throw new DeliveryDatabaseError("DATABASE_URL_MISSING");
   const url = new URL(value);
   if (!["postgres:", "postgresql:"].includes(url.protocol)) {
-    throw new DeliveryDatabaseError(undefined);
+    throw new DeliveryDatabaseError("DATABASE_URL_INVALID");
   }
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
   const options = {
@@ -31,20 +31,91 @@ function database() {
       ? { ssl: "require" as const }
       : {}),
   };
-  connection = postgres(value, options);
-  return connection;
+  return postgres(value, options);
 }
 
-export async function queryValue<T>(
-  query: (sql: postgres.Sql) => PromiseLike<{ value: T }[]>,
+const retryableReadErrors = new Set([
+  "TASKBOARD_READ_TIMEOUT",
+  "CONNECT_TIMEOUT",
+  "CONNECTION_CLOSED",
+  "CONNECTION_DESTROYED",
+  "CONNECTION_ENDED",
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "EPIPE",
+  "ETIMEDOUT",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "EAI_AGAIN",
+  "57P01",
+  "57P02",
+  "57P03",
+]);
+
+function databaseError(error: unknown) {
+  if (error instanceof DeliveryDatabaseError) return error;
+  if (
+    error instanceof Error &&
+    "code" in error &&
+    typeof error.code === "string" &&
+    /^[A-Z0-9_]{2,40}$/.test(error.code)
+  ) {
+    return new DeliveryDatabaseError(error.code);
+  }
+  return new DeliveryDatabaseError(undefined);
+}
+
+type DatabaseQuery<T> = (sql: postgres.Sql) => PromiseLike<{ value: T }[]>;
+
+async function valueOf<T>(query: PromiseLike<{ value: T }[]>) {
+  const [row] = await query;
+  if (!row) throw new DeliveryDatabaseError("DATABASE_RESULT_MISSING");
+  return row.value;
+}
+
+export async function queryValue<T>(query: DatabaseQuery<T>): Promise<T> {
+  try {
+    return await valueOf(query((connection ??= connectDatabase())));
+  } catch (error) {
+    throw databaseError(error);
+  }
+}
+
+async function readTaskBoard<T>(query: DatabaseQuery<T>): Promise<T> {
+  const client = (taskBoardConnection ??= connectDatabase());
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new DeliveryDatabaseError("TASKBOARD_READ_TIMEOUT")),
+        5000,
+      );
+    });
+    return await Promise.race([valueOf(query(client)), deadline]);
+  } catch (error) {
+    const failure = databaseError(error);
+    if (
+      failure.code &&
+      retryableReadErrors.has(failure.code) &&
+      taskBoardConnection === client
+    ) {
+      taskBoardConnection = undefined;
+      void client.end({ timeout: 0 }).catch(() => undefined);
+    }
+    throw failure;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function queryTaskBoardValue<T>(
+  query: DatabaseQuery<T>,
 ): Promise<T> {
   try {
-    const [row] = await query(database());
-    if (!row) throw new DeliveryDatabaseError(undefined);
-    return row.value;
+    return await readTaskBoard(query);
   } catch (error) {
-    throw new DeliveryDatabaseError(
-      error instanceof postgres.PostgresError ? error.code : undefined,
-    );
+    const failure = databaseError(error);
+    if (!failure.code || !retryableReadErrors.has(failure.code)) throw failure;
+    return await readTaskBoard(query);
   }
 }

@@ -21,21 +21,48 @@ export function TaskBoard({
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
+      const timeout = AbortSignal.timeout(12000);
+      let status: number | undefined;
+      let requestId: string | undefined;
       try {
         const response = await fetch("/api/tasks", {
           cache: "no-store",
-          signal: AbortSignal.any([
-            controller.signal,
-            AbortSignal.timeout(6500),
-          ]),
+          signal: AbortSignal.any([controller.signal, timeout]),
         });
-        if (!response.ok) throw new Error("Taskboard request failed");
+        status = response.status;
+        if (!response.ok) {
+          const failure = (await response.json().catch(() => null)) as {
+            requestId?: unknown;
+          } | null;
+          if (typeof failure?.requestId === "string")
+            requestId = failure.requestId;
+          throw new Error("Taskboard request failed");
+        }
         const next = (await response.json()) as TaskBoardSnapshot;
+        if (
+          !next ||
+          !Array.isArray(next.tasks) ||
+          (next.mode !== "live" && next.mode !== "demo")
+        ) {
+          throw new Error("Invalid Taskboard response");
+        }
         if (controller.signal.aborted) return;
         setSnapshot(next);
         setFailed(false);
       } catch {
-        if (!controller.signal.aborted) setFailed(true);
+        if (controller.signal.aborted) return;
+        console.warn("Taskboard could not load tasks", {
+          reason: timeout.aborted
+            ? "request timed out"
+            : status && status >= 400
+              ? "server returned an error"
+              : status
+                ? "unexpected response format"
+                : "network request failed",
+          status,
+          requestId,
+        });
+        setFailed(true);
       }
     }
     void load();

@@ -90,6 +90,52 @@ test("opens sample history and exposes the blocked approval", async ({
   );
 });
 
+test("logs a Taskboard response failure and recovers when retried", async ({
+  page,
+}) => {
+  let attempts = 0;
+  await page.route("**/api/tasks", (route) => {
+    attempts++;
+    return attempts === 1
+      ? route.fulfill({
+          status: 503,
+          json: {
+            error: "taskboard-unavailable",
+            requestId: "taskboard-test-request",
+          },
+        })
+      : route.fulfill({
+          json: {
+            mode: "live",
+            tasks: [
+              {
+                id: "test-task",
+                title: "Make the courier pink",
+                stage: "Todo",
+                readiness: "AI Ready",
+              },
+            ],
+          },
+        });
+  });
+  const warning = page.waitForEvent(
+    "console",
+    (message) =>
+      message.type() === "warning" &&
+      message.text().includes("Taskboard could not load tasks"),
+  );
+  await page.goto("/");
+  const board = page.getByRole("region", { name: "Taskboard" });
+  const retry = board.getByRole("button", { name: "Retry loading tasks" });
+  await expect(retry).toBeVisible();
+  assert.match((await warning).text(), /taskboard-test-request/);
+  await retry.click();
+  await expect(
+    board.getByRole("button", { name: "Make the courier pink" }),
+  ).toBeVisible();
+  await expect(retry).toHaveCount(0);
+});
+
 test("clarifies a request, reviews it, and returns to chat for a revision", async ({
   page,
   viewport,

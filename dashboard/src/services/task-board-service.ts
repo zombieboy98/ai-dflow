@@ -8,7 +8,7 @@ import {
   type RecordedTaskEvent,
   type TaskHistoryEvent,
 } from "../lib/task-history.ts";
-import { queryValue } from "./postgres.ts";
+import { queryTaskBoardValue, queryValue } from "./postgres.ts";
 
 export type TaskBoardEntry = Readonly<{
   id: string | number;
@@ -52,7 +52,7 @@ function boardEntry(row: BoardRow): TaskBoardEntry {
 }
 
 export async function listTaskBoardEntries(): Promise<TaskBoardEntry[]> {
-  const rows = await queryValue(
+  const rows = await queryTaskBoardValue(
     (sql) => sql<{ value: BoardRow[] }[]>`
     select coalesce(jsonb_agg(board order by board.finished_at nulls first, board.accepted_at desc), '[]'::jsonb) as value
     from (
