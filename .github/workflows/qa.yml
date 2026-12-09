@@ -76,6 +76,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ inputs.head }}
+          fetch-depth: 0
           path: candidate
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
@@ -100,6 +101,7 @@ jobs:
           printf '%s\n' "$QA_CRITERIA" > "$RUNNER_TEMP/hosted-qa/criteria.json"
           pnpm exec playwright test --config qa/acceptance.config.ts --reporter=json --output "$RUNNER_TEMP/hosted-qa/acceptance"
         env:
+          QA_BASE_HEAD: ${{ github.sha }}
           QA_CANDIDATE_DIRECTORY: ${{ github.workspace }}/candidate
           QA_CRITERIA: ${{ needs.claim.outputs.criteria }}
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/hosted-qa/acceptance.json

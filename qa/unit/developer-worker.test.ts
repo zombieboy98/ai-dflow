@@ -179,6 +179,9 @@ void test("the acceptance plan keeps unsupported approved criteria pending", () 
       "No other courier behavior is changed.",
       "Undo restores the previous move count.",
       "The courier is not pink.",
+      "Courier appears cyan in gameplay.",
+      "No other character visuals or mechanics change.",
+      "No other character visuals or mechanics change, and Undo must work.",
     ]).map(({ number, check }) => [number, check]),
     [
       [1, { kind: "gameplay", color: "pink" }],
@@ -188,6 +191,9 @@ void test("the acceptance plan keeps unsupported approved criteria pending", () 
       [5, { kind: "courier-behavior" }],
       [6, null],
       [7, null],
+      [8, { kind: "gameplay", color: "cyan" }],
+      [9, { kind: "courier-only" }],
+      [10, null],
     ],
   );
 });

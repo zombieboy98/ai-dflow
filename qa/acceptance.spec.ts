@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { expect, test, type Locator } from "@playwright/test";
 import { acceptancePlan } from "./acceptance-plan";
 
@@ -45,6 +46,38 @@ async function expectCourierColor(mark: Locator, color: "cyan" | "pink") {
     .toBe(true);
 }
 
+function checkCourierOnlyChange() {
+  const candidate = process.env["QA_CANDIDATE_DIRECTORY"];
+  const base = process.env["QA_BASE_HEAD"];
+  const head = process.env["QA_HEAD"];
+  if (
+    !candidate ||
+    !base ||
+    !head ||
+    !/^[a-f0-9]{40}$/.test(base) ||
+    !/^[a-f0-9]{40}$/.test(head)
+  )
+    throw new Error(
+      "Courier scope verification requires the reviewed commit and its trusted base",
+    );
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: candidate, encoding: "utf8" });
+  const mergeBase = git("merge-base", base, head).trim();
+  const style = "game/src/style.css";
+  expect(
+    git("diff", "--name-only", mergeBase, head, "--", "game/").trim(),
+  ).toBe(style);
+  const courierColor =
+    /(?<=^\.courier \{\r?\n)  color: [^;{}\r\n]+;(?=\r?\n\})/m;
+  const baseline = git("show", `${mergeBase}:${style}`);
+  const reviewed = git("show", `${head}:${style}`);
+  expect(baseline).toMatch(courierColor);
+  expect(reviewed).toMatch(courierColor);
+  expect(reviewed.replace(courierColor, "")).toBe(
+    baseline.replace(courierColor, ""),
+  );
+}
+
 for (const { number, criterion, check } of acceptancePlan(raw)) {
   if (!check) continue;
   test(`acceptance criterion ${number}: ${criterion}`, async ({ page }) => {
@@ -60,6 +93,8 @@ for (const { number, criterion, check } of acceptancePlan(raw)) {
       await expectCourierColor(courier, check.color);
       return;
     }
+
+    if (check.kind === "courier-only") checkCourierOnlyChange();
 
     const move = (direction: "up" | "down" | "right") =>
       game.getByRole("button", { name: `Move ${direction}` }).click();

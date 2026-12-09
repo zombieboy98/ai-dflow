@@ -1,17 +1,24 @@
 type CourierColor = "cyan" | "pink";
 type AcceptanceCheck =
   | Readonly<{ kind: "gameplay" | "ui"; color: CourierColor }>
-  | Readonly<{ kind: "courier-behavior" }>;
+  | Readonly<{ kind: "courier-behavior" | "courier-only" }>;
 
 function acceptanceCheck(criterion: string): AcceptanceCheck | null {
   const text = criterion.trim().replace(/[.!]$/, "").toLowerCase();
   if (text === "no other courier behavior is changed")
     return { kind: "courier-behavior" };
 
+  if (
+    /^no other (?:character|game) visuals or mechanics (?:change|are changed)$/.test(
+      text,
+    )
+  )
+    return { kind: "courier-only" };
+
   const color = /\b(cyan|pink)\b/.exec(text)?.[1];
   if (color !== "cyan" && color !== "pink") return null;
   if (
-    /^(?:the )?courier(?: sprite(?:\/appearance)?| appearance)? (?:is displayed in|is|appears) (?:cyan|pink)(?: in gameplay)?$/.test(
+    /^(?:the )?courier(?: sprite(?:\/appearance)?| appearance| marker)? (?:is displayed in|is|appears) (?:cyan|pink)(?:(?: in| during) gameplay)?$/.test(
       text,
     )
   )
