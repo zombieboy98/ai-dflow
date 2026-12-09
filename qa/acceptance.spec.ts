@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { expect, test, type Locator } from "@playwright/test";
-import { acceptancePlan } from "./acceptance-plan";
+import { acceptancePlan, type MarkerColor } from "./acceptance-plan";
 
 const raw: unknown = JSON.parse(process.env["QA_CRITERIA"] ?? "[]");
 if (
@@ -9,7 +9,7 @@ if (
 )
   throw new Error("QA requires approved acceptance criteria");
 
-async function expectCourierColor(mark: Locator, color: "cyan" | "pink") {
+async function expectMarkerColor(mark: Locator, color: MarkerColor) {
   await expect(mark).toBeVisible();
   await expect
     .poll(
@@ -27,6 +27,8 @@ async function expectCourierColor(mark: Locator, color: "cyan" | "pink") {
             1,
             1,
           ).data;
+          if (expected === "hot pink")
+            return red === 255 && green === 105 && blue === 180;
           if (expected === "cyan")
             return (
               green >= 90 &&
@@ -41,7 +43,7 @@ async function expectCourierColor(mark: Locator, color: "cyan" | "pink") {
             blue - green >= 18
           );
         }, color),
-      { message: `The courier's rendered color should be ${color}` },
+      { message: `The marker's rendered color should be ${color}` },
     )
     .toBe(true);
 }
@@ -83,14 +85,21 @@ for (const { number, criterion, check } of acceptancePlan(raw)) {
   test(`acceptance criterion ${number}: ${criterion}`, async ({ page }) => {
     await page.goto("/");
     const game = page.frameLocator('iframe[title="Play Pocket Courier"]');
+    if (check.kind === "gameplay" && check.marker !== "Courier") {
+      const marker = game.getByLabel(check.marker, { exact: true });
+      await expectMarkerColor(marker, check.color);
+      await game.getByRole("button", { name: "Dark theme" }).click();
+      await expectMarkerColor(marker, check.color);
+      return;
+    }
     const courier = game.getByLabel("Courier", { exact: true });
 
     if (check.kind === "ui") {
-      await expectCourierColor(courier, check.color);
+      await expectMarkerColor(courier, check.color);
       await game.getByRole("button", { name: "Dark theme" }).click();
-      await expectCourierColor(courier, check.color);
+      await expectMarkerColor(courier, check.color);
       await game.getByRole("button", { name: "Reset" }).click();
-      await expectCourierColor(courier, check.color);
+      await expectMarkerColor(courier, check.color);
       return;
     }
 
@@ -99,7 +108,7 @@ for (const { number, criterion, check } of acceptancePlan(raw)) {
     const move = (direction: "up" | "down" | "right") =>
       game.getByRole("button", { name: `Move ${direction}` }).click();
     if (check.kind === "gameplay")
-      await expectCourierColor(courier, check.color);
+      await expectMarkerColor(courier, check.color);
     await expect(courier).toHaveText("●");
     await move("up");
     await expect(
@@ -110,9 +119,9 @@ for (const { number, criterion, check } of acceptancePlan(raw)) {
     await move("right");
     await expect(courier).toHaveText("◈");
     if (check.kind === "gameplay") {
-      await expectCourierColor(courier, check.color);
+      await expectMarkerColor(courier, check.color);
       await game.getByRole("button", { name: "Dark theme" }).click();
-      await expectCourierColor(courier, check.color);
+      await expectMarkerColor(courier, check.color);
       return;
     }
     await expect(

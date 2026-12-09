@@ -1,6 +1,8 @@
-type CourierColor = "cyan" | "pink";
+export type MarkerColor = "cyan" | "pink" | "hot pink";
+type GameMarker = "Courier" | "Parcel" | "Drop-off";
 type AcceptanceCheck =
-  | Readonly<{ kind: "gameplay" | "ui"; color: CourierColor }>
+  | Readonly<{ kind: "gameplay"; marker: GameMarker; color: MarkerColor }>
+  | Readonly<{ kind: "ui"; color: MarkerColor }>
   | Readonly<{ kind: "courier-behavior" | "courier-only" }>;
 
 function acceptanceCheck(criterion: string): AcceptanceCheck | null {
@@ -15,16 +17,24 @@ function acceptanceCheck(criterion: string): AcceptanceCheck | null {
   )
     return { kind: "courier-only" };
 
-  const color = /\b(cyan|pink)\b/.exec(text)?.[1];
-  if (color !== "cyan" && color !== "pink") return null;
-  if (
-    /^(?:the )?courier(?: sprite(?:\/appearance)?| appearance| marker)? (?:is displayed in|is|appears) (?:cyan|pink)(?:(?: in| during) gameplay)?$/.test(
+  const color = /\b(cyan|hot pink|pink)\b/.exec(text)?.[1];
+  if (color !== "cyan" && color !== "pink" && color !== "hot pink") return null;
+
+  const marker =
+    /^(?:the )?(courier|parcels?|drop-off)(?: sprite(?:\/appearance)?| appearance| marker)? (?:is displayed in|are displayed in|is|are|appears?) (?:cyan|pink|hot pink)(?:(?: in| during) gameplay)?$/.exec(
       text,
-    )
-  )
-    return { kind: "gameplay", color };
+    )?.[1];
+  switch (marker) {
+    case "courier":
+      return { kind: "gameplay", marker: "Courier", color };
+    case "parcel":
+    case "parcels":
+      return { kind: "gameplay", marker: "Parcel", color };
+    case "drop-off":
+      return { kind: "gameplay", marker: "Drop-off", color };
+  }
   if (
-    /^any (?:relevant ui or sprite references for the courier also use (?:cyan|pink)|courier references shown in ui match the new (?:cyan|pink) color)$/.test(
+    /^any (?:relevant ui or sprite references for the courier also use (?:cyan|pink|hot pink)|courier references shown in ui match the new (?:cyan|pink|hot pink) color)$/.test(
       text,
     )
   )

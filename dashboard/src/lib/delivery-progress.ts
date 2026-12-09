@@ -168,7 +168,7 @@ export function projectDeliveryFlow(
       deploying || released || acceptancePassed
         ? complete("Passed")
         : progress?.qa === "smoke-passed"
-          ? current("Acceptance pending")
+          ? attention("Coverage missing")
           : progress?.qa === "failed" && (testing || approved)
             ? attention("Retry needed")
             : testing
@@ -264,7 +264,7 @@ export function deliveryStatus({
         return "Acceptance criteria passed. Waiting for merge";
       }
       if (progress.qa === "smoke-passed")
-        return "Smoke tests passed. Acceptance testing is pending";
+        return "Smoke tests passed. Some acceptance criteria need browser coverage.";
       return progress.qa === "failed"
         ? "QA browser checks need attention"
         : "QA is in progress";
