@@ -61,6 +61,7 @@ const eventTitles: Readonly<Record<string, string>> = {
   "code-review-queued": "Code review queued",
   "code-review-started": "Code review started",
   "code-review-failed": "Code review failed",
+  "qa-resume-queued": "QA resume queued",
   "qa-smoke-started": "QA smoke tests started",
   "qa-smoke-passed": "QA smoke tests passed",
   "qa-smoke-failed": "QA smoke tests failed",

@@ -105,12 +105,14 @@ for (const { number, criterion, check } of acceptancePlan(raw)) {
 
     if (check.kind === "courier-only") checkCourierOnlyChange();
 
+    const parcel = game.getByLabel("Parcel", { exact: true });
     const move = (direction: "up" | "down" | "right") =>
       game.getByRole("button", { name: `Move ${direction}` }).click();
     if (check.kind === "gameplay")
       await expectMarkerColor(courier, check.color);
     await expect(courier).toHaveText("●");
     await move("up");
+    await expect(parcel).toBeVisible();
     await expect(
       game.getByText("12 moves left. Find the parcel."),
     ).toBeVisible();
@@ -118,6 +120,7 @@ for (const { number, criterion, check } of acceptancePlan(raw)) {
     await move("down");
     await move("right");
     await expect(courier).toHaveText("◈");
+    await expect(parcel).toHaveCount(0);
     if (check.kind === "gameplay") {
       await expectMarkerColor(courier, check.color);
       await game.getByRole("button", { name: "Dark theme" }).click();
@@ -136,6 +139,7 @@ for (const { number, criterion, check } of acceptancePlan(raw)) {
     await expect(game.getByRole("button", { name: /^Level 2/ })).toBeEnabled();
     await game.getByRole("button", { name: "Reset" }).click();
     await expect(courier).toHaveText("●");
+    await expect(parcel).toBeVisible();
     await expect(
       game.getByText("12 moves left. Find the parcel."),
     ).toBeVisible();

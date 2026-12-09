@@ -43,6 +43,7 @@ export default async function Home() {
         </div>
       </header>
       <DeliveryDashboard
+        engineer={engineer}
         canResetTestData={engineer && Boolean(process.env["DATABASE_URL"])}
       >
         <section aria-label="Pocket Courier" className="panel game-panel">

@@ -203,13 +203,16 @@ void test("the acceptance plan keeps unsupported approved criteria pending", () 
       "Parcels appear hot pink in gameplay.",
       "The drop-off marker is cyan during gameplay.",
       "Parcels appear hot pink and pickup restores a move.",
+      "Parcel pickup and delivery behavior is unchanged.",
+      "Parcel pickup and delivery remain unchanged.",
+      "Parcel pickup and delivery restore a move.",
     ]).map(({ number, check }) => [number, check]),
     [
       [1, { kind: "gameplay", marker: "Courier", color: "pink" }],
       [2, { kind: "ui", color: "pink" }],
       [3, { kind: "gameplay", marker: "Courier", color: "cyan" }],
       [4, { kind: "ui", color: "cyan" }],
-      [5, { kind: "courier-behavior" }],
+      [5, { kind: "delivery-behavior" }],
       [6, null],
       [7, null],
       [8, { kind: "gameplay", marker: "Courier", color: "cyan" }],
@@ -218,6 +221,9 @@ void test("the acceptance plan keeps unsupported approved criteria pending", () 
       [11, { kind: "gameplay", marker: "Parcel", color: "hot pink" }],
       [12, { kind: "gameplay", marker: "Drop-off", color: "cyan" }],
       [13, null],
+      [14, { kind: "delivery-behavior" }],
+      [15, { kind: "delivery-behavior" }],
+      [16, null],
     ],
   );
 });

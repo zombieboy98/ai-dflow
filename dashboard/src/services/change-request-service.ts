@@ -16,6 +16,7 @@ import {
 } from "../lib/delivery-timing.ts";
 import { readCodeReviewState } from "./code-review-service.ts";
 import { queryValue } from "./postgres.ts";
+import { readQaResumeStatus } from "./qa-run-service.ts";
 
 export function getActiveChangeRequest() {
   return queryValue(
@@ -112,9 +113,14 @@ export async function getDeliveryProgress(previousTaskId: string | null) {
     delivery.stage === "Review" && head
       ? await readCodeReviewState(delivery.taskId, head)
       : null;
+  const qaResumeStatus =
+    head && (delivery.stage === "Testing" || codeReview?.status === "approved")
+      ? await readQaResumeStatus(delivery.taskId, head)
+      : null;
   return {
     ...delivery,
     codeReview,
+    qaResume: head && qaResumeStatus ? { head, status: qaResumeStatus } : null,
     timings: deliveryTimings(timingEvents, head, { ...delivery, codeReview }),
     dispatch: developerDispatchStatus(dispatchEvent),
     canResumeDeveloper:

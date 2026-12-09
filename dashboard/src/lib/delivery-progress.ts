@@ -20,6 +20,7 @@ export type DeliveryProgress = Readonly<{
   hasPullRequest: boolean;
   canResumeDeveloper?: boolean;
   codeReview?: CodeReviewProgress | null;
+  qaResume?: Readonly<{ head: string; status: "ready" | "queued" }> | null;
   qa?: "running" | "smoke-passed" | "acceptance-passed" | "failed" | null;
   releaseStatus?:
     | "merge-waiting-approval"

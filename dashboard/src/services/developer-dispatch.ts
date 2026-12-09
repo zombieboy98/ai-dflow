@@ -68,6 +68,10 @@ export async function requestDeveloperWorkflow(
     credentials,
     send,
   );
+  return workflowRunUrl(response, repository);
+}
+
+async function workflowRunUrl(response: Response, repository: string) {
   if (response.status !== 200) return null;
   const body: unknown = await response.json().catch(() => null);
   const runId = asRecord(body)?.["workflow_run_id"];
@@ -89,9 +93,23 @@ export function requestCodeReviewWorkflow(
   );
 }
 
+export async function requestQaWorkflow(
+  repository: string,
+  taskId: string,
+  head: string,
+) {
+  const response = await dispatchWorkflow(
+    repository,
+    "qa.yml",
+    { task_id: taskId, head },
+    dispatchCredentials(),
+  );
+  return workflowRunUrl(response, repository);
+}
+
 async function dispatchWorkflow(
   repository: string,
-  workflow: "developer.yml" | "code-reviewer.yml",
+  workflow: "developer.yml" | "code-reviewer.yml" | "qa.yml",
   inputs: Readonly<Record<string, string>>,
   credentials: Parameters<typeof requestInstallationToken>[1],
   send: typeof fetch = fetch,

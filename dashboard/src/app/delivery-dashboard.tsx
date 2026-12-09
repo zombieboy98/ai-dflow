@@ -8,7 +8,12 @@ import { TaskDetailsProvider } from "./task-details-dialog";
 export function DeliveryDashboard({
   children,
   canResetTestData,
-}: Readonly<{ children: ReactNode; canResetTestData: boolean }>) {
+  engineer,
+}: Readonly<{
+  children: ReactNode;
+  canResetTestData: boolean;
+  engineer: boolean;
+}>) {
   const [boardVersion, setBoardVersion] = useState(0);
   const [resetVersion, setResetVersion] = useState(0);
   const refreshTaskBoard = useCallback(
@@ -23,7 +28,11 @@ export function DeliveryDashboard({
 
   return (
     <TaskDetailsProvider>
-      <SuggestChange key={resetVersion} onTaskBoardChange={refreshTaskBoard} />
+      <SuggestChange
+        key={resetVersion}
+        engineer={engineer}
+        onTaskBoardChange={refreshTaskBoard}
+      />
       <div className="workspace">
         {children}
         <TaskBoard

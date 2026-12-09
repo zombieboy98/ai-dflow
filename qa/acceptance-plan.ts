@@ -3,12 +3,17 @@ type GameMarker = "Courier" | "Parcel" | "Drop-off";
 type AcceptanceCheck =
   | Readonly<{ kind: "gameplay"; marker: GameMarker; color: MarkerColor }>
   | Readonly<{ kind: "ui"; color: MarkerColor }>
-  | Readonly<{ kind: "courier-behavior" | "courier-only" }>;
+  | Readonly<{ kind: "delivery-behavior" | "courier-only" }>;
 
 function acceptanceCheck(criterion: string): AcceptanceCheck | null {
   const text = criterion.trim().replace(/[.!]$/, "").toLowerCase();
-  if (text === "no other courier behavior is changed")
-    return { kind: "courier-behavior" };
+  if (
+    text === "no other courier behavior is changed" ||
+    /^(?:parcel )?pickup and delivery(?: behavior)? (?:is|are|remains?) unchanged$/.test(
+      text,
+    )
+  )
+    return { kind: "delivery-behavior" };
 
   if (
     /^no other (?:character|game) visuals or mechanics (?:change|are changed)$/.test(

@@ -43,7 +43,8 @@ const greeting: ChatEntry = {
 
 export function SuggestChange({
   onTaskBoardChange,
-}: Readonly<{ onTaskBoardChange: () => void }>) {
+  engineer,
+}: Readonly<{ onTaskBoardChange: () => void; engineer: boolean }>) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -67,6 +68,11 @@ export function SuggestChange({
   >(null);
   const [retryingReview, setRetryingReview] = useState(false);
   const [resumingDeveloper, setResumingDeveloper] = useState(false);
+  const [resumingQa, setResumingQa] = useState(false);
+  const [qaResumeMessage, setQaResumeMessage] = useState<{
+    head: string;
+    message: string;
+  } | null>(null);
   const [developerResumeMessage, setDeveloperResumeMessage] = useState<{
     taskId: string;
     message: string;
@@ -302,6 +308,32 @@ export function SuggestChange({
     }
   }
 
+  const qaTarget = engineer ? progress?.qaResume : null;
+
+  async function resumeQa() {
+    if (!progress || qaTarget?.status !== "ready" || resumingQa) return;
+    const { taskId } = progress;
+    const { head } = qaTarget;
+    setResumingQa(true);
+    setQaResumeMessage(null);
+    try {
+      const response = await fetch(
+        `/api/tasks/${encodeURIComponent(taskId)}/qa?head=${encodeURIComponent(head)}`,
+        { method: "POST", signal: AbortSignal.timeout(12000) },
+      );
+      const body = (await response.json()) as { message: string };
+      setQaResumeMessage({ head, message: body.message });
+    } catch {
+      setQaResumeMessage({
+        head,
+        message: "Could not resume QA. Check its status and try again.",
+      });
+    } finally {
+      await refreshAvailability();
+      setResumingQa(false);
+    }
+  }
+
   const retryTarget = progress?.codeReview;
   const showRetryMessage =
     reviewRetryMessage &&
@@ -412,6 +444,14 @@ export function SuggestChange({
                 onClick: () => void resumeDeveloper(),
               },
             }),
+            ...(qaTarget && {
+              test: {
+                label: qaTarget.status === "queued" ? "QA queued" : "Resume QA",
+                busy: resumingQa,
+                disabled: qaTarget.status === "queued",
+                onClick: () => void resumeQa(),
+              },
+            }),
             ...(retryTarget?.canRetry && {
               review: {
                 label: "Retry code review",
@@ -426,6 +466,11 @@ export function SuggestChange({
         developerResumeMessage ? (
           <p className="flow-retry-message" role="status">
             {developerResumeMessage.message}
+          </p>
+        ) : null}
+        {qaResumeMessage && qaResumeMessage.head === qaTarget?.head ? (
+          <p className="flow-retry-message" role="status">
+            {qaResumeMessage.message}
           </p>
         ) : null}
         {showRetryMessage ? (

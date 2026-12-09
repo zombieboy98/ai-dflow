@@ -22,7 +22,12 @@ export function DeliverySteps({
     Partial<
       Record<
         DeliveryStep,
-        { label: string; busy: boolean; onClick: () => void }
+        {
+          label: string;
+          busy: boolean;
+          disabled?: boolean;
+          onClick: () => void;
+        }
       >
     >
   >;
@@ -87,7 +92,7 @@ export function DeliverySteps({
               <button
                 type="button"
                 className="button flow-retry"
-                disabled={action.busy}
+                disabled={action.busy || action.disabled}
                 onClick={action.onClick}
               >
                 {action.busy ? "Queuing…" : action.label}
