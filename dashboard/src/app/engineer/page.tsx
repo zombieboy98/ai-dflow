@@ -4,6 +4,7 @@ import {
 } from "@ai-dflow/contracts/change-request";
 import { ACTIVE_CHANGE_REPLY } from "@ai-dflow/contracts/intake";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import {
   getActiveChangeRequest,
   hasActiveTask,
@@ -16,7 +17,6 @@ import {
   importIssue,
   markChangeAiReady,
   reactivateBlockedTask,
-  signInEngineer,
   signOutEngineer,
 } from "./actions";
 
@@ -39,8 +39,8 @@ async function activeRequest() {
 }
 
 export default async function EngineerPage() {
-  const engineer = await isEngineer();
-  const active = engineer ? await activeRequest() : null;
+  if (!(await isEngineer())) redirect("/");
+  const active = await activeRequest();
 
   return (
     <main className="shell">
@@ -49,61 +49,39 @@ export default async function EngineerPage() {
         <h1>Engineer</h1>
       </header>
       <section className="panel engineer-panel">
-        {!engineer ? (
-          <EngineerForm action={signInEngineer} label="Sign in as engineer">
-            <label>
-              Password
-              <input
-                type="password"
-                name="password"
-                autoComplete="current-password"
-                required
-              />
-            </label>
-          </EngineerForm>
-        ) : (
+        <div className="delivery-flow-header">
+          <h2>Change request approval</h2>
+          <form action={signOutEngineer}>
+            <button className="button" type="submit">
+              Sign out
+            </button>
+          </form>
+        </div>
+        {active.status === "unavailable" ? (
+          <p role="status">The workflow database is unavailable.</p>
+        ) : active.status === "occupied" ? (
+          <p role="status">{ACTIVE_CHANGE_REPLY}</p>
+        ) : active.status === "empty" ? (
           <>
-            <div className="delivery-flow-header">
-              <h2>Change request approval</h2>
-              <form action={signOutEngineer}>
-                <button className="button" type="submit">
-                  Sign out
-                </button>
-              </form>
-            </div>
-            {active?.status === "unavailable" ? (
-              <p role="status">The workflow database is unavailable.</p>
-            ) : active?.status === "occupied" ? (
-              <p role="status">{ACTIVE_CHANGE_REPLY}</p>
-            ) : active?.status === "empty" ? (
-              <>
-                <EngineerForm action={importIssue} label="Import GitHub issue">
-                  <label>
-                    Issue number
-                    <input
-                      type="number"
-                      name="issue"
-                      min={1}
-                      step={1}
-                      required
-                    />
-                  </label>
-                </EngineerForm>
-                <EngineerForm
-                  action={reactivateBlockedTask}
-                  label="Reactivate blocked task"
-                >
-                  <label>
-                    Blocked task ID
-                    <input type="text" name="taskId" required />
-                  </label>
-                </EngineerForm>
-              </>
-            ) : active?.status === "found" ? (
-              <RequestApproval record={active.request} />
-            ) : null}
+            <EngineerForm action={importIssue} label="Import GitHub issue">
+              <label>
+                Issue number
+                <input type="number" name="issue" min={1} step={1} required />
+              </label>
+            </EngineerForm>
+            <EngineerForm
+              action={reactivateBlockedTask}
+              label="Reactivate blocked task"
+            >
+              <label>
+                Blocked task ID
+                <input type="text" name="taskId" required />
+              </label>
+            </EngineerForm>
           </>
-        )}
+        ) : active.status === "found" ? (
+          <RequestApproval record={active.request} />
+        ) : null}
       </section>
     </main>
   );

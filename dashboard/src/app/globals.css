@@ -64,6 +64,10 @@ a {
   font-size: 1.05rem;
 }
 
+.engineer-access {
+  margin-top: 12px;
+}
+
 .workspace {
   display: grid;
   grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr);
@@ -93,6 +97,14 @@ a {
   border-bottom: 1px solid var(--line);
 }
 
+.board-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .release-label {
   display: block;
   color: var(--muted);
@@ -117,6 +129,12 @@ a {
   font-weight: 650;
   font-size: 0.87rem;
   text-decoration: none;
+}
+
+.button-danger {
+  border-color: #9c4343;
+  background: #fae8e8;
+  color: #7e2a2a;
 }
 
 .button:disabled {

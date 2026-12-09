@@ -1,5 +1,7 @@
 import Link from "next/link";
+import { isEngineer } from "../lib/engineer-session";
 import { DeliveryDashboard } from "./delivery-dashboard";
+import { EngineerSignInDialog } from "./engineer/sign-in-dialog";
 import { GameFrame } from "./game-frame";
 
 function getGameOrigin(): string {
@@ -18,8 +20,9 @@ function getGameOrigin(): string {
   return url.origin;
 }
 
-export default function Home() {
+export default async function Home() {
   const gameOrigin = getGameOrigin();
+  const engineer = await isEngineer();
 
   return (
     <main className="shell">
@@ -29,11 +32,19 @@ export default function Home() {
           Play a grid puzzle and follow a software change from GitHub issue to
           production.
         </p>
-        <p>
-          <Link href="/engineer">Engineer sign-in</Link>
-        </p>
+        <div className="engineer-access">
+          {engineer ? (
+            <Link className="button" href="/engineer">
+              Engineer settings
+            </Link>
+          ) : (
+            <EngineerSignInDialog />
+          )}
+        </div>
       </header>
-      <DeliveryDashboard>
+      <DeliveryDashboard
+        canResetTestData={engineer && Boolean(process.env["DATABASE_URL"])}
+      >
         <section aria-label="Pocket Courier" className="panel game-panel">
           <div className="game-toolbar">
             <div>

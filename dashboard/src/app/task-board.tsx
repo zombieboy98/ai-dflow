@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { stages } from "@ai-dflow/workflow/policy";
+import { ResetTestDataButton } from "./reset-test-data-button";
 import { useTaskDetails } from "./task-details-dialog";
 import type { TaskBoardEntry } from "../services/task-board-service";
 
@@ -13,10 +14,25 @@ type TaskBoardSnapshot = Readonly<{
 export function TaskBoard({
   version,
   onRetry,
-}: Readonly<{ version: number; onRetry: () => void }>) {
+  canResetTestData,
+  onReset,
+}: Readonly<{
+  version: number;
+  onRetry: () => void;
+  canResetTestData: boolean;
+  onReset: () => void;
+}>) {
   const openTask = useTaskDetails();
   const [snapshot, setSnapshot] = useState<TaskBoardSnapshot | null>(null);
   const [failed, setFailed] = useState(false);
+  const [resetConfirmed, setResetConfirmed] = useState(false);
+
+  function resetBoard() {
+    setSnapshot({ tasks: [], mode: "live" });
+    setFailed(false);
+    setResetConfirmed(true);
+    onReset();
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -73,7 +89,12 @@ export function TaskBoard({
   return (
     <section aria-labelledby="board-title" className="panel board-panel">
       <header className="board-header">
-        <h2 id="board-title">Taskboard</h2>
+        <div className="board-heading">
+          <h2 id="board-title">Taskboard</h2>
+          {canResetTestData ? (
+            <ResetTestDataButton onReset={resetBoard} />
+          ) : null}
+        </div>
         {snapshot?.mode === "demo" ? (
           <p>Sample timeline. Play the game to try the current local build.</p>
         ) : null}
@@ -91,7 +112,9 @@ export function TaskBoard({
           </>
         ) : null}
         {snapshot?.mode === "live" && !failed && tasks.length === 0 ? (
-          <p>No approved tasks yet.</p>
+          <p role="status">
+            {resetConfirmed ? "Test data cleared." : "No approved tasks yet."}
+          </p>
         ) : null}
       </header>
       <ol className="stages">

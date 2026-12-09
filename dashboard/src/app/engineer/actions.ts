@@ -27,7 +27,7 @@ export async function signInEngineer(
   if (typeof password !== "string") return "Enter the engineer password.";
 
   const result = await openEngineerSession(password);
-  if (result === "accepted") redirect("/engineer");
+  if (result === "accepted") redirect("/");
   if (result === "limited") return "Wait 15 seconds before trying again.";
   if (result === "unavailable") return "Engineer sign-in is unavailable.";
   return "Incorrect engineer password.";
@@ -35,7 +35,7 @@ export async function signInEngineer(
 
 export async function signOutEngineer() {
   await closeEngineerSession();
-  redirect("/engineer");
+  redirect("/");
 }
 
 export async function importIssue(

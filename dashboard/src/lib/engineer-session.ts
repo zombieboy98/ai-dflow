@@ -8,7 +8,7 @@ import { isIP } from "node:net";
 import { cookies, headers } from "next/headers";
 import { claimEngineerSignIn } from "../services/engineer-auth-service";
 
-const engineerCookie = "dflow-engineer";
+const engineerCookie = "dflow-engineer-session";
 const sessionSeconds = 60 * 60 * 8;
 let nextLocalAttempt = 0;
 
@@ -75,7 +75,7 @@ export async function openEngineerSession(
       secure: process.env["NODE_ENV"] === "production",
       sameSite: "strict",
       maxAge: sessionSeconds,
-      path: "/engineer",
+      path: "/",
     },
   );
   return "accepted";
@@ -115,6 +115,6 @@ export async function closeEngineerSession(): Promise<void> {
     secure: process.env["NODE_ENV"] === "production",
     sameSite: "strict",
     maxAge: 0,
-    path: "/engineer",
+    path: "/",
   });
 }
