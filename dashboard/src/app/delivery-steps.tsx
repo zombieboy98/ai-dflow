@@ -1,5 +1,6 @@
 import {
   deliverySteps,
+  type DeliveryStep,
   type projectDeliveryFlow,
 } from "../lib/delivery-progress";
 import { ActorBadge, ActorIcon } from "./actor-badge";
@@ -8,19 +9,25 @@ import { useTaskDetails } from "./task-details-dialog";
 export function DeliverySteps({
   progress,
   taskId,
-  retryReview,
-  retrying,
+  actions,
 }: Readonly<{
   progress: ReturnType<typeof projectDeliveryFlow>;
   taskId: string | undefined;
-  retryReview: (() => void) | undefined;
-  retrying: boolean;
+  actions: Readonly<
+    Partial<
+      Record<
+        DeliveryStep,
+        { label: string; busy: boolean; onClick: () => void }
+      >
+    >
+  >;
 }>) {
   const openTask = useTaskDetails();
   return (
     <ol aria-label="Software delivery steps">
       {deliverySteps.map(([label, actor]) => {
         const step = progress[label];
+        const action = actions[label];
         const active =
           step.state === "pending" ||
           step.state === "current" ||
@@ -55,14 +62,14 @@ export function DeliverySteps({
             ) : (
               <div className="flow-step-content">{content}</div>
             )}
-            {label === "Code review" && retryReview ? (
+            {action ? (
               <button
                 type="button"
                 className="button flow-retry"
-                disabled={retrying}
-                onClick={retryReview}
+                disabled={action.busy}
+                onClick={action.onClick}
               >
-                {retrying ? "Queuing…" : "Retry code review"}
+                {action.busy ? "Queuing…" : action.label}
               </button>
             ) : null}
           </li>

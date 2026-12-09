@@ -106,9 +106,9 @@ jobs:
         run: node scripts/developer-worker.ts publish
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          DEV_APP_ID: ${{ vars.DEV_APP_ID }}
-          DEV_APP_INSTALLATION_ID: ${{ vars.DEV_APP_INSTALLATION_ID }}
-          DEV_APP_PRIVATE_KEY: ${{ secrets.DEV_APP_PRIVATE_KEY }}
+          DEV_DISPATCH_APP_ID: ${{ vars.DEV_DISPATCH_APP_ID }}
+          DEV_DISPATCH_INSTALLATION_ID: ${{ vars.DEV_DISPATCH_INSTALLATION_ID }}
+          DEV_DISPATCH_PRIVATE_KEY: ${{ secrets.DEV_DISPATCH_PRIVATE_KEY }}
           ENGINEER_LOGINS: ${{ vars.ENGINEER_LOGINS }}
 
   review:

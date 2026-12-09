@@ -66,6 +66,11 @@ export function SuggestChange({
     "Accepted" | "Engineer review" | "Rejected" | null
   >(null);
   const [retryingReview, setRetryingReview] = useState(false);
+  const [resumingDeveloper, setResumingDeveloper] = useState(false);
+  const [developerResumeMessage, setDeveloperResumeMessage] = useState<{
+    taskId: string;
+    message: string;
+  } | null>(null);
   const [reviewRetryMessage, setReviewRetryMessage] = useState<{
     head: string;
     message: string;
@@ -273,6 +278,30 @@ export function SuggestChange({
     assistantReply("Draft discarded. You can suggest a new change here.");
   }
 
+  async function resumeDeveloper() {
+    if (!progress?.canResumeDeveloper || resumingDeveloper) return;
+    const { taskId } = progress;
+    setResumingDeveloper(true);
+    setDeveloperResumeMessage(null);
+    try {
+      const response = await fetch(
+        `/api/tasks/${encodeURIComponent(taskId)}/developer`,
+        { method: "POST", signal: AbortSignal.timeout(12000) },
+      );
+      const body = (await response.json()) as { message: string };
+      setDeveloperResumeMessage({ taskId, message: body.message });
+    } catch {
+      setDeveloperResumeMessage({
+        taskId,
+        message:
+          "Could not resume the Developer Agent. Check its status and try again.",
+      });
+    } finally {
+      await refreshAvailability();
+      setResumingDeveloper(false);
+    }
+  }
+
   const retryTarget = progress?.codeReview;
   const showRetryMessage =
     reviewRetryMessage &&
@@ -374,11 +403,30 @@ export function SuggestChange({
         <DeliverySteps
           progress={flow}
           taskId={progress?.taskId ?? saved?.taskId}
-          retryReview={
-            retryTarget?.canRetry ? () => void retryCodeReview() : undefined
-          }
-          retrying={retryingReview}
+          actions={{
+            ...(progress?.canResumeDeveloper && {
+              "Developer agent": {
+                label: "Resume Developer Agent",
+                busy: resumingDeveloper,
+                onClick: () => void resumeDeveloper(),
+              },
+            }),
+            ...(retryTarget?.canRetry && {
+              "Code review": {
+                label: "Retry code review",
+                busy: retryingReview,
+                onClick: () => void retryCodeReview(),
+              },
+            }),
+          }}
         />
+        {developerResumeMessage?.taskId === progress?.taskId &&
+        progress?.stage === "Todo" &&
+        developerResumeMessage ? (
+          <p className="flow-retry-message" role="status">
+            {developerResumeMessage.message}
+          </p>
+        ) : null}
         {showRetryMessage ? (
           <p className="flow-retry-message" role="status">
             {reviewRetryMessage.message}

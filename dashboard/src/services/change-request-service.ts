@@ -2,6 +2,12 @@ import type {
   AgentScope,
   ChangeRequestContext,
 } from "@ai-dflow/contracts/change-request";
+import {
+  canResumeDeveloper,
+  developerDispatchEvents,
+  developerDispatchStatus,
+  type DeveloperDispatchEvent,
+} from "../lib/developer-dispatch-state.ts";
 import type { DeliveryProgress } from "../lib/delivery-progress.ts";
 import { readCodeReviewState } from "./code-review-service.ts";
 import { queryValue } from "./postgres.ts";
@@ -27,34 +33,52 @@ export function hasActiveTask() {
 export async function getDeliveryProgress(previousTaskId: string | null) {
   const progress = await queryValue(
     (sql) => sql<
-      { value: (DeliveryProgress & { head: string | null }) | null }[]
+      {
+        value:
+          | (Omit<DeliveryProgress, "dispatch"> & {
+              head: string | null;
+              dispatchEvent: DeveloperDispatchEvent | null;
+              secondsSinceDispatch: number;
+            })
+          | null;
+      }[]
     >`
     select (
       select jsonb_build_object(
         'taskId', t.id, 'stage', t.stage, 'readiness', r.readiness,
         'hasPullRequest', t.github_pr_number is not null, 'hasBuild', t.build_number is not null,
         'head', t.head_sha,
-        'dispatch', (
-          select case e.kind when 'developer-dispatched' then 'queued'
-            when 'development-failed' then 'run-failed' else 'failed' end
-          from delivery.workflow_events e where e.task_id = t.id
-            and e.kind in ('developer-dispatched', 'developer-dispatch-failed', 'development-failed')
-          order by e.id desc limit 1
-        )
+        'dispatchEvent', dispatch.kind,
+        'secondsSinceDispatch', extract(epoch from (now() - coalesce(dispatch.occurred_at, t.created_at)))
       )
       from delivery.tasks t left join delivery.change_requests r on r.task_id = t.id
+      left join lateral (
+        select kind, occurred_at from delivery.workflow_events
+        where task_id = t.id and kind in ${sql([...developerDispatchEvents])}
+        order by id desc limit 1
+      ) dispatch on true
       where t.active_slot = 1 or (t.id = ${previousTaskId}::uuid and t.stage = 'Released')
       order by t.active_slot nulls last
       limit 1
     ) as value`,
   );
   if (!progress) return null;
-  const { head, ...delivery } = progress;
+  const { head, dispatchEvent, secondsSinceDispatch, ...delivery } = progress;
   const codeReview =
     delivery.stage === "Review" && head
       ? await readCodeReviewState(delivery.taskId, head)
       : null;
-  return { ...delivery, codeReview };
+  return {
+    ...delivery,
+    codeReview,
+    dispatch: developerDispatchStatus(dispatchEvent),
+    canResumeDeveloper:
+      delivery.stage === "Todo" &&
+      delivery.readiness === "ai-ready" &&
+      !delivery.hasPullRequest &&
+      head === null &&
+      canResumeDeveloper(dispatchEvent, secondsSinceDispatch),
+  };
 }
 
 export function createTask(

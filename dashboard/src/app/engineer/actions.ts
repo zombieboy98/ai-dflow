@@ -149,6 +149,8 @@ export async function markChangeAiReady(
   } catch {
     return "The AI Ready status could not be saved.";
   }
-  after(() => dispatchDeveloperTask(id));
+  after(async () => {
+    await dispatchDeveloperTask(id);
+  });
   redirect("/engineer");
 }

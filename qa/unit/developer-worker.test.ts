@@ -5,6 +5,7 @@ import {
 } from "../../dashboard/src/lib/task-history.ts";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
+import { canResumeDeveloper } from "../../dashboard/src/lib/developer-dispatch-state.ts";
 import { requestDeveloperWorkflow } from "../../dashboard/src/services/developer-dispatch.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,6 +23,20 @@ const path = "game/src/style.css";
 const taskId = "d39c3ae9-f55a-4cd6-b842-815bc8fd0b1e";
 const head = "a".repeat(40);
 const reviewer = { login: "engineer", type: "User" };
+
+void test("developer resume waits out the cooldown and skips accepted or running work", () => {
+  for (const event of [
+    null,
+    "developer-dispatch-queued",
+    "developer-dispatch-failed",
+    "development-failed",
+  ] as const) {
+    assert.equal(canResumeDeveloper(event, 59), false);
+    assert.equal(canResumeDeveloper(event, 60), true);
+  }
+  assert.equal(canResumeDeveloper("developer-dispatched", 600), false);
+  assert.equal(canResumeDeveloper("development-started", 600), false);
+});
 
 void test("publisher reconstructs the validated commit and rejects an extra path", (context) => {
   const cwd = mkdtempSync(join(tmpdir(), "developer-test-"));

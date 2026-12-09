@@ -446,6 +446,49 @@ test("shows queued, working, and completed developer steps as the task advances"
   ).toBeVisible();
 });
 
+test("resumes the Developer Agent for the saved task", async ({ page }) => {
+  const taskId = "d39c3ae9-f55a-4cd6-b842-815bc8fd0b1e";
+  let claimed = false;
+  let dispatches = 0;
+  await page.route(/\/api\/change-requests(?:\?.*)?$/, (route) => {
+    expect(route.request().method()).toBe("GET");
+    return route.fulfill({
+      json: {
+        active: true,
+        progress: {
+          taskId,
+          stage: claimed ? "Doing" : "Todo",
+          readiness: "ai-ready",
+          hasPullRequest: false,
+          hasBuild: false,
+          dispatch: claimed ? null : "failed",
+          canResumeDeveloper: !claimed,
+        },
+      },
+    });
+  });
+  await page.route(`**/api/tasks/${taskId}/developer`, (route) => {
+    expect(route.request().method()).toBe("POST");
+    dispatches += 1;
+    claimed = true;
+    return route.fulfill({
+      status: 202,
+      json: { message: "Developer Agent queued." },
+    });
+  });
+
+  await page.goto("/");
+  const flow = page.getByRole("region", { name: "Delivery flow" });
+  const resume = flow.getByRole("button", { name: "Resume Developer Agent" });
+  await expect(resume).toBeEnabled();
+  await resume.click();
+  await expect(
+    flow.getByText("Developer Agent is processing the task"),
+  ).toBeVisible();
+  await expect(resume).toHaveCount(0);
+  expect(dispatches).toBe(1);
+});
+
 test("retries a stalled code review and opens verification links in its history", async ({
   page,
 }) => {

@@ -1,43 +1,42 @@
 import { getGitHubRepository } from "../lib/github-repository.ts";
-import { queryValue } from "./postgres.ts";
+import {
+  recordDeveloperDispatch,
+  reserveDeveloperDispatch,
+} from "./developer-dispatch-service.ts";
 import { githubRequest, requestInstallationToken } from "./github-app.ts";
 
-export async function dispatchDeveloperTask(taskId: string) {
+export async function dispatchDeveloperTask(
+  taskId: string,
+  mode: "initial" | "resume" = "initial",
+) {
+  let reservation: string | null = null;
   try {
     const configured = getGitHubRepository();
-    if (!configured) return;
+    if (!configured) throw new Error("GitHub repository is missing");
     const repository = configured.pathname
       .replace(/^\/|\/$/g, "")
       .toLowerCase();
-    const eligible = await queryValue(
-      (sql) => sql<{ value: boolean }[]>`
-      select exists (
-        select 1 from delivery.tasks t
-        join delivery.change_requests r on r.task_id = t.id
-        where t.id = ${taskId}::uuid and t.active_slot = 1
-          and t.github_repository = ${repository} and t.stage = 'Todo'
-          and t.github_pr_number is null and r.readiness = 'ai-ready'
-          and not exists (
-            select 1 from delivery.workflow_events e
-            where e.task_id = t.id and e.kind = 'developer-dispatched'
-          )
-      ) as value`,
-    );
-    if (!eligible) return;
+    reservation = await reserveDeveloperDispatch(taskId, repository, mode);
+    if (!reservation) return "not-eligible";
     await requestDeveloperWorkflow(repository, taskId, dispatchCredentials());
   } catch (error) {
     console.error(
       "Developer workflow dispatch failed",
       error instanceof Error ? error.message : "Unknown error",
     );
-    await recordDispatch(taskId, false).catch(() => undefined);
-    return;
+    if (reservation)
+      await recordDeveloperDispatch(taskId, reservation, false).catch(
+        () => undefined,
+      );
+    return "dispatch-failed";
   }
-  await recordDispatch(taskId, true).catch(() => {
+
+  await recordDeveloperDispatch(taskId, reservation, true).catch(() => {
     console.error(
       "GitHub accepted the Developer workflow, but its dispatch event could not be saved",
     );
   });
+  return "queued";
 }
 
 function dispatchCredentials() {
@@ -96,23 +95,5 @@ async function dispatchWorkflow(
     token,
     { ref: "main", inputs },
     send,
-  );
-}
-
-function recordDispatch(taskId: string, sent: boolean) {
-  const kind = sent ? "developer-dispatched" : "developer-dispatch-failed";
-  const summary = sent
-    ? "GitHub Actions accepted the Developer workflow dispatch."
-    : "GitHub Actions could not be started automatically. An engineer can run the workflow manually.";
-  return queryValue(
-    (sql) => sql<{ value: boolean }[]>`
-    with event as (
-      insert into delivery.workflow_events (task_id, kind, actor, summary, source_event_key)
-      select id, ${kind}, 'workflow', ${summary}, ${kind}
-      from delivery.tasks where id = ${taskId}::uuid and active_slot = 1
-      on conflict (task_id, source_event_key) do nothing
-      returning id
-    )
-    select exists (select 1 from event) as value`,
   );
 }

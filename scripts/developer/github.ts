@@ -78,9 +78,9 @@ export function installationToken(repository: string) {
   return requestInstallationToken(
     repository,
     {
-      appId: setting("DEV_APP_ID"),
-      installationId: setting("DEV_APP_INSTALLATION_ID"),
-      privateKey: setting("DEV_APP_PRIVATE_KEY"),
+      appId: setting("DEV_DISPATCH_APP_ID"),
+      installationId: setting("DEV_DISPATCH_INSTALLATION_ID"),
+      privateKey: setting("DEV_DISPATCH_PRIVATE_KEY"),
     },
     { contents: "write", pull_requests: "write" },
   );

@@ -52,6 +52,7 @@ const eventTitles: Readonly<Record<string, string>> = {
   "analysis-passed": "Analysis completed",
   "requester-approved": "Requester approved the task",
   "ai-ready": "AI Ready",
+  "developer-dispatch-queued": "Developer dispatch requested",
   "development-started": "Development started",
   "draft-pr-opened": "Draft pull request opened",
   "review-fixes-pushed": "Review fixes pushed",

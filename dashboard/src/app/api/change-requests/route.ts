@@ -128,7 +128,10 @@ async function saveDraft(
     decision.readiness === "needs-engineer-approval"
       ? decision.readiness
       : "ai-ready";
-  if (readiness === "ai-ready") after(() => dispatchDeveloperTask(id));
+  if (readiness === "ai-ready")
+    after(async () => {
+      await dispatchDeveloperTask(id);
+    });
   return respond({ status: "saved", taskId: id, readiness }, 200);
 }
 

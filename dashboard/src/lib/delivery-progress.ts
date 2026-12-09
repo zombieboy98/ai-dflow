@@ -18,6 +18,7 @@ export type DeliveryProgress = Readonly<{
   stage: Stage;
   readiness: RequestReadiness | null;
   hasPullRequest: boolean;
+  canResumeDeveloper?: boolean;
   codeReview?: CodeReviewProgress | null;
   hasBuild: boolean;
   dispatch: "queued" | "failed" | "run-failed" | null;
