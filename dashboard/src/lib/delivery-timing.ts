@@ -26,7 +26,6 @@ export const timedDeliveryEvents = [
   "qa-acceptance-failed",
   "pr-merged",
   "merge-failed",
-  "build-passed",
   "build-failed",
   "task-released",
   "release-failed",
@@ -95,7 +94,6 @@ export function deliveryTimings(
   );
   const acceptance = latest(["qa-acceptance-passed"], commitEvents);
   const merged = latest(["pr-merged"], commitEvents);
-  const built = latest(["build-passed"], commitEvents);
   const timings: Record<DeliveryStep, DeliveryTiming | undefined> = {
     request: since(request, request),
     analysis: since(request, analyzed),
@@ -122,14 +120,10 @@ export function deliveryTimings(
       merged ?? latest(["merge-failed"], commitEvents),
       stage === "Testing",
     ),
-    build: since(
-      merged,
-      latest(["build-passed", "build-failed"], commitEvents),
-      stage === "Deploying",
-    ),
     release: since(
-      built,
-      latest(["task-released"]) ?? latest(["release-failed"], commitEvents),
+      merged,
+      latest(["task-released"]) ??
+        latest(["release-failed", "build-failed"], commitEvents),
       stage === "Deploying",
     ),
   };

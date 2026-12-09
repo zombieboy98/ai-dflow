@@ -29,7 +29,6 @@ export type DeliveryProgress = Readonly<{
     | "release-failed"
     | null;
   timings?: DeliveryTimings;
-  hasBuild: boolean;
   dispatch: "queued" | "failed" | "run-failed" | null;
 }>;
 
@@ -52,7 +51,6 @@ export const deliverySteps = [
   ["review", "Code Review", "reviewer"],
   ["test", "Test", "tester"],
   ["merge", "Merge", "automation"],
-  ["build", "Build", "system"],
   ["release", "Release", "system"],
 ] as const;
 
@@ -187,20 +185,14 @@ export function projectDeliveryFlow(
             : acceptancePassed
               ? pending()
               : idle,
-    build:
-      released || progress?.hasBuild
-        ? complete("Built")
-        : deploying && releaseStatus === "build-failed"
-          ? attention("Retry needed")
-          : deploying
-            ? current("In progress")
-            : idle,
     release: released
       ? complete("Released")
-      : deploying && releaseStatus === "release-failed"
+      : deploying &&
+          (releaseStatus === "release-failed" ||
+            releaseStatus === "build-failed")
         ? attention("Retry needed")
-        : deploying && progress?.hasBuild
-          ? current("In progress")
+        : deploying
+          ? current("Waiting for Vercel")
           : idle,
   };
   return steps;
@@ -274,9 +266,7 @@ export function deliveryStatus({
         return "Build verification failed";
       if (progress.releaseStatus === "release-failed")
         return "Production release is waiting for a retry";
-      return progress.hasBuild
-        ? "Release is in progress"
-        : "Build is in progress";
+      return "Waiting for Vercel to deploy to production";
   }
 
   const developerMessage = developerStatus[developer];

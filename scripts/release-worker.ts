@@ -24,7 +24,7 @@ import {
   requiredChecks,
   tagRelease,
 } from "./release/github.ts";
-import { productionOrigin, servesCommit } from "./release/site.ts";
+import { productionOrigin, waitForDeployment } from "./release/site.ts";
 
 const taskId = setting("RELEASE_TASK_ID");
 const head = sha(setting("RELEASE_HEAD"));
@@ -41,18 +41,7 @@ if (
   );
 
 async function recover(reason: RecoveryReason) {
-  const diagnostic: unknown = JSON.parse(
-    process.env["RELEASE_DIAGNOSTIC"] || "null",
-  );
-  if (
-    !(await queueDeliveryRecovery(
-      target,
-      reason,
-      run,
-      typeof diagnostic === "string" ? diagnostic : null,
-    ))
-  )
-    return;
+  if (!(await queueDeliveryRecovery(target, reason, run, null))) return;
   const result = await dispatchDeveloperTask(taskId);
   if (result !== "queued")
     throw new Error(
@@ -251,37 +240,20 @@ async function merge() {
   }
 }
 
-async function recordBuild(commit: string) {
-  const outcome = setting("RELEASE_BUILD_RESULT");
-  if (outcome === "success") {
-    if (!(await recordReleaseStep(target, "built", run, commit)))
-      throw new Error("The build does not belong to the current release");
-    return;
-  }
-  await recordReleaseStep(target, "build-failed", run, commit);
-  if (outcome === "failure") await recover("build-failed");
-  throw new Error("Build verification failed");
-}
-
 async function recordProduction(commit: string) {
   const delivery = await getReleaseTarget(target);
   if (delivery?.stage === "Released" && delivery.merge === commit) return;
-  if (!delivery?.build || delivery.merge !== commit)
-    throw new Error("The release does not have a passing build");
+  if (delivery?.stage !== "Deploying" || delivery.merge !== commit)
+    throw new Error("The deployment does not belong to the current release");
   try {
     const site = productionOrigin(setting("GAME_ORIGIN"));
-    if (!(await servesCommit(site, commit)))
-      throw new Error("Production no longer serves the verified merged commit");
-    if (setting("RELEASE_SMOKE_RESULT") !== "success") {
-      if (
-        setting("RELEASE_DEPLOYMENT_RESULT") === "success" &&
-        setting("RELEASE_SMOKE_RESULT") === "failure"
-      ) {
-        await recordReleaseStep(target, "release-failed", run, commit);
-        await recover("release-smoke-failed");
-      }
-      throw new Error("Production did not pass release verification");
-    }
+    await waitForDeployment(site, commit);
+    console.log(`Vercel production serves ${commit} at ${site}`);
+    if (
+      !delivery.build &&
+      !(await recordReleaseStep(target, "built", run, commit))
+    )
+      throw new Error("The Vercel deployment could not be recorded");
     await tagRelease(
       github(await installationToken(repository)),
       repository,
@@ -314,14 +286,11 @@ switch (process.argv[2]) {
   case "merge":
     await merge();
     break;
-  case "build":
-    await recordBuild(sha(setting("RELEASE_MERGE_SHA")));
-    break;
   case "production":
     await recordProduction(sha(setting("RELEASE_MERGE_SHA")));
     break;
   default:
     throw new Error(
-      "Expected target, policy-failed, approve, merge, build, or production",
+      "Expected target, policy-failed, approve, merge, or production",
     );
 }

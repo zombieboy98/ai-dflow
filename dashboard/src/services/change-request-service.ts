@@ -53,7 +53,7 @@ export async function getDeliveryProgress(previousTaskId: string | null) {
     select (
       select jsonb_build_object(
         'taskId', t.id, 'stage', t.stage, 'readiness', r.readiness,
-        'hasPullRequest', t.github_pr_number is not null, 'hasBuild', t.build_number is not null,
+        'hasPullRequest', t.github_pr_number is not null,
         'head', t.head_sha,
         'timingEvents', coalesce(timeline.events, '[]'::jsonb),
         'qa', qa.status,

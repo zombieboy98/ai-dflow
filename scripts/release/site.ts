@@ -1,3 +1,4 @@
+import { setTimeout } from "node:timers/promises";
 import { asRecord } from "@ai-dflow/contracts/change-request";
 
 export function productionOrigin(value: string) {
@@ -28,4 +29,15 @@ export async function servesCommit(
     signal: AbortSignal.timeout(5000),
   });
   return response.ok && asRecord(await response.json())?.["commit"] === commit;
+}
+
+export async function waitForDeployment(site: string, commit: string) {
+  const deadline = Date.now() + 240_000;
+  while (!(await servesCommit(site, commit).catch(() => false))) {
+    if (Date.now() >= deadline)
+      throw new Error(
+        `Vercel production did not serve ${commit} at ${site} within four minutes`,
+      );
+    await setTimeout(5000);
+  }
 }

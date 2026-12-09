@@ -68,7 +68,7 @@ const eventTitles: Readonly<Record<string, string>> = {
   "qa-acceptance-passed": "QA acceptance criteria passed",
   "qa-acceptance-failed": "QA acceptance checks failed",
   "pr-merged": "Pull request merged",
-  "build-passed": "Build verification passed",
+  "build-passed": "Production build available",
   "merge-failed": "Merge failed",
   "merge-waiting-approval": "Waiting for QA approval",
   "build-failed": "Build verification failed",

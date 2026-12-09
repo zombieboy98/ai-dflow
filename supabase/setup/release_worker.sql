@@ -48,13 +48,13 @@ begin
       if target.stage <> 'Deploying' or p_merge is null or target.merge_sha is distinct from p_merge then return false; end if;
       update delivery.tasks set build_number = coalesce(build_number, split_part(p_run, '.', 1)) where id = p_task;
       event_kind := 'build-passed';
-      summary := 'The merged commit passed the production build and verification checks.';
+      summary := 'Vercel served the merged commit on the production game.';
     when 'released' then
       if target.stage = 'Released' then return target.merge_sha = p_merge; end if;
       if target.stage <> 'Deploying' or target.build_number is null or p_merge is null or target.merge_sha is distinct from p_merge or
         p_site is null or p_site !~ '^https://[A-Za-z0-9.-]+$' then return false; end if;
       update delivery.tasks set deployment_url = p_site, release_tag = 'game-' || p_merge where id = p_task;
-      return public.finish_delivery_task(p_task, 'Released', 'The production game served the merged commit and passed its browser smoke test.', p_site);
+      return public.finish_delivery_task(p_task, 'Released', 'Vercel deployed the merged commit to the production game.', p_site);
     when 'merge-failed' then
       if target.stage <> 'Testing' then return false; end if;
       event_kind := p_step;

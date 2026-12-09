@@ -382,8 +382,7 @@ test("shows queued, working, and completed developer steps as the task advances"
           taskId: "test-task",
           stage,
           readiness: "ai-ready",
-          hasPullRequest: stage === "Review" || stage === "Released",
-          hasBuild: stage === "Released",
+          hasPullRequest: ["Review", "Deploying", "Released"].includes(stage),
           dispatch: "queued",
           timings: {
             analysis: {
@@ -408,7 +407,7 @@ test("shows queued, working, and completed developer steps as the task advances"
     .getByRole("listitem")
     .filter({ hasText: "Pull Request" });
   await expect(developer).toContainText("Queued");
-  await expect(flow.getByText("Build", { exact: true })).toHaveCount(2);
+  await expect(flow.getByText("Build", { exact: true })).toHaveCount(1);
   await expect(flow.locator('[data-step="analysis"] time')).toHaveText("58s");
   await expect(developer.locator(".flow-icons svg")).toHaveCount(1);
   await expect(pullRequest.locator(".actor-badge")).toHaveAttribute(
@@ -448,17 +447,18 @@ test("shows queued, working, and completed developer steps as the task advances"
     "Pull request ready for code review",
   );
 
+  stage = "Deploying";
+  const release = flow.locator('[data-step="release"]');
+  await expect(release).toContainText("Waiting for Vercel", { timeout: 7000 });
+  await expect(release).toHaveAttribute("aria-current", "step");
+  await expect(flow.locator('[data-step="merge"] .flow-check')).toBeVisible();
+
   stage = "Released";
   await expect(flow.getByRole("status")).toHaveText(
     "Change released. Waiting for a change request",
     { timeout: 7000 },
   );
-  await expect(
-    flow
-      .getByRole("listitem")
-      .filter({ hasText: "Release" })
-      .locator(".flow-check"),
-  ).toBeVisible();
+  await expect(release.locator(".flow-check")).toBeVisible();
 });
 
 test("resumes the Developer Agent for the saved task", async ({ page }) => {
@@ -475,7 +475,6 @@ test("resumes the Developer Agent for the saved task", async ({ page }) => {
           stage: claimed ? "Doing" : "Todo",
           readiness: "ai-ready",
           hasPullRequest: false,
-          hasBuild: false,
           dispatch: claimed ? null : "failed",
           canResumeDeveloper: !claimed,
         },
@@ -556,7 +555,6 @@ test("retries a stalled code review and opens verification links in its history"
           stage: "Review",
           readiness: "ai-ready",
           hasPullRequest: true,
-          hasBuild: false,
           dispatch: "queued",
           codeReview: { head, status: state, canRetry },
         },
