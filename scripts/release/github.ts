@@ -144,8 +144,16 @@ export async function markReady(api: GithubApi, node: string) {
   const mutation = asRecord(
     asRecord(result["data"])?.["markPullRequestReadyForReview"],
   );
-  if (asRecord(mutation?.["pullRequest"])?.["isDraft"] !== false)
-    throw new Error("GitHub did not mark the pull request ready for review");
+  if (asRecord(mutation?.["pullRequest"])?.["isDraft"] === false) return;
+
+  const errors = result["errors"];
+  const error = Array.isArray(errors) ? asRecord(errors[0]) : null;
+  const type = error?.["type"];
+  const detail =
+    typeof type === "string" && /^[A-Z_]+$/.test(type) ? ` (${type})` : "";
+  throw new Error(
+    `GitHub did not mark the pull request ready for review${detail}`,
+  );
 }
 
 export async function tagRelease(

@@ -74,7 +74,13 @@ export async function listGithub(
   throw new Error("GitHub returned too many results for the scoped operation");
 }
 
-export function installationToken(repository: string) {
+export function installationToken(
+  repository: string,
+  permissions: Readonly<Record<string, "read" | "write">> = {
+    contents: "write",
+    pull_requests: "write",
+  },
+) {
   return requestInstallationToken(
     repository,
     {
@@ -82,7 +88,7 @@ export function installationToken(repository: string) {
       installationId: setting("DEV_DISPATCH_INSTALLATION_ID"),
       privateKey: setting("DEV_DISPATCH_PRIVATE_KEY"),
     },
-    { contents: "write", pull_requests: "write" },
+    permissions,
   );
 }
 

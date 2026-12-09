@@ -9,6 +9,7 @@ import { acceptancePlan } from "../acceptance-plan.ts";
 import {
   approveQaCommit,
   hasReleaseApproval,
+  markReady,
   releaseBase,
   requiredChecks,
 } from "../../scripts/release/github.ts";
@@ -50,6 +51,33 @@ void test("release preflight reads the live main ref independently of the PR sna
       return Promise.resolve({ object: { sha: main } });
     }, "example/game"),
     main,
+  );
+});
+
+void test("draft promotion confirms GitHub's ready state and reports GraphQL errors", async () => {
+  await markReady((path, method, payload) => {
+    assert.equal(path, "graphql");
+    assert.equal(method, "POST");
+    assert.deepEqual(payload && "variables" in payload && payload.variables, {
+      id: "PR_1",
+    });
+    return Promise.resolve({
+      data: {
+        markPullRequestReadyForReview: { pullRequest: { isDraft: false } },
+      },
+    });
+  }, "PR_1");
+
+  await assert.rejects(
+    markReady(
+      () =>
+        Promise.resolve({
+          data: { markPullRequestReadyForReview: null },
+          errors: [{ type: "FORBIDDEN" }],
+        }),
+      "PR_1",
+    ),
+    /did not mark the pull request ready for review \(FORBIDDEN\)/,
   );
 });
 

@@ -115,23 +115,39 @@ async function approve() {
   const pr = await pullForRelease(api, repository, delivery.pr, taskId, head);
   if (pr.pull["state"] !== "open") return;
   try {
-    if (pr.pull["draft"] === true)
-      await markReady(api, string(pr.pull["node_id"]));
-    await pullForRelease(api, repository, delivery.pr, taskId, head);
+    if (pr.pull["draft"] === true) {
+      const author = github(
+        await installationToken(repository, { pull_requests: "write" }),
+      );
+      await markReady(author, string(pr.pull["node_id"]));
+    }
+    const current = await pullForRelease(
+      api,
+      repository,
+      delivery.pr,
+      taskId,
+      head,
+    );
+    if (current.pull["state"] !== "open" || current.pull["draft"] !== false)
+      throw new Error(
+        "The tested pull request must be open and ready for review before QA approval",
+      );
     await approveQaCommit(
       api,
-      pr.path,
+      current.path,
       taskId,
       head,
       `https://github.com/${repository}/actions/runs/${run.split(".")[0]}`,
-    );
+    ).catch((error: unknown) => {
+      if (error instanceof Error && error.message.includes("HTTP 403"))
+        throw new Error(
+          "GitHub denied QA sign-off. Check GitHub Actions pull request approvals in the repository settings.",
+          { cause: error },
+        );
+      throw error;
+    });
   } catch (error) {
     await recordReleaseStep(target, "merge-waiting-approval", run, null);
-    if (error instanceof Error && error.message.includes("HTTP 403"))
-      throw new Error(
-        "GitHub denied QA sign-off. Enable GitHub Actions pull request approvals in the repository settings.",
-        { cause: error },
-      );
     throw error;
   }
   await appendFile(setting("GITHUB_OUTPUT"), "approved=true\n");
