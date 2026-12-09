@@ -10,6 +10,7 @@
   --tile: #eee7f2;
   --wall: #d5c8df;
   --accent: #633d91;
+  --courier: #c52b78;
   --parcel: #9a4e0b;
   --delivery: #256c59;
   background: var(--background);
@@ -25,6 +26,7 @@
   --tile: #3a2b46;
   --wall: #5b496a;
   --accent: #d7b5ff;
+  --courier: #ff8fc4;
   --parcel: #ffc681;
   --delivery: #83d9bd;
 }
@@ -132,7 +134,7 @@ button[aria-pressed="true"] {
 }
 
 .courier {
-  color: var(--accent);
+  color: var(--courier);
 }
 
 .status {
