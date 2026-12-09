@@ -63,10 +63,13 @@ export async function getDeliveryProgress(previousTaskId: string | null) {
           when 'qa-smoke-started' then case when occurred_at > now() - interval '20 minutes' then 'running' else 'failed' end
           when 'qa-smoke-passed' then 'smoke-passed'
           when 'qa-smoke-failed' then 'failed'
+          when 'qa-acceptance-passed' then 'acceptance-passed'
+          when 'qa-acceptance-failed' then 'failed'
         end as status
         from delivery.workflow_events
         where task_id = t.id and head_sha = t.head_sha
-          and kind in ('qa-smoke-started', 'qa-smoke-passed', 'qa-smoke-failed')
+          and kind in ('qa-smoke-started', 'qa-smoke-passed', 'qa-smoke-failed',
+            'qa-acceptance-passed', 'qa-acceptance-failed')
         order by id desc limit 1
       ) qa on true
       where t.active_slot = 1 or (t.id = ${previousTaskId}::uuid and t.stage = 'Released')

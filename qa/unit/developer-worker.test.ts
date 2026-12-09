@@ -5,6 +5,7 @@ import {
 } from "../../scripts/reviewer/pull-request.ts";
 import { reviewPullRequest } from "../../agents/src/responses-delivery.ts";
 import { parseSmokeReport } from "../../scripts/qa/smoke-report.ts";
+import { acceptancePlan } from "../acceptance-plan.ts";
 import {
   taskHistory,
   type RecordedTaskEvent,
@@ -29,6 +30,23 @@ const path = "game/src/style.css";
 const taskId = "d39c3ae9-f55a-4cd6-b842-815bc8fd0b1e";
 const head = "a".repeat(40);
 const reviewer = { login: "engineer", type: "User" };
+
+void test("the acceptance plan keeps unsupported approved criteria pending", () => {
+  assert.deepEqual(
+    acceptancePlan([
+      "Courier sprite/appearance is pink in gameplay.",
+      "Any courier references shown in UI match the new pink color.",
+      "Undo restores the previous move count.",
+      "The courier is not pink.",
+    ]).map(({ number, check }) => [number, check]),
+    [
+      [1, "gameplay"],
+      [2, "ui"],
+      [3, null],
+      [4, null],
+    ],
+  );
+});
 
 void test("hosted QA smoke evidence requires desktop and mobile results", () => {
   const desktop = { projectName: "desktop", results: [{ status: "passed" }] };

@@ -20,7 +20,7 @@ export type DeliveryProgress = Readonly<{
   hasPullRequest: boolean;
   canResumeDeveloper?: boolean;
   codeReview?: CodeReviewProgress | null;
-  qa?: "running" | "smoke-passed" | "failed" | null;
+  qa?: "running" | "smoke-passed" | "acceptance-passed" | "failed" | null;
   hasBuild: boolean;
   dispatch: "queued" | "failed" | "run-failed" | null;
 }>;
@@ -106,6 +106,7 @@ export function projectDeliveryFlow(
   const released = stage === "Released";
   const pastReview = testing || deploying || released;
   const approved = progress?.codeReview?.status === "approved";
+  const acceptancePassed = testing && progress?.qa === "acceptance-passed";
   const steps: Record<DeliveryStep, Step> = {
     "Change request":
       saved || analyzing || conversation || analysis
@@ -152,7 +153,7 @@ export function projectDeliveryFlow(
         ? codeReviewStep(progress?.codeReview)
         : idle,
     QA:
-      deploying || released
+      deploying || released || acceptancePassed
         ? complete("Passed")
         : progress?.qa === "smoke-passed"
           ? current("Acceptance pending")
@@ -163,7 +164,12 @@ export function projectDeliveryFlow(
               : approved
                 ? pending()
                 : idle,
-    Merge: deploying || released ? complete("Merged") : idle,
+    Merge:
+      deploying || released
+        ? complete("Merged")
+        : acceptancePassed
+          ? pending()
+          : idle,
     Build:
       released || progress?.hasBuild
         ? complete("Built")
@@ -222,7 +228,7 @@ export function deliveryStatus({
           return "Code review is waiting for a retry";
         case "approved":
           return progress.qa === "failed"
-            ? "QA smoke tests need attention"
+            ? "QA browser checks need attention"
             : "Code review approved. Waiting for QA";
         case "changes-requested":
           return "Code review requested changes";
@@ -230,10 +236,12 @@ export function deliveryStatus({
           return "Pull request ready for code review";
       }
     case "Testing":
+      if (progress.qa === "acceptance-passed")
+        return "Acceptance criteria passed. Waiting for merge";
       if (progress.qa === "smoke-passed")
         return "Smoke tests passed. Acceptance testing is pending";
       return progress.qa === "failed"
-        ? "QA smoke tests need attention"
+        ? "QA browser checks need attention"
         : "QA is in progress";
     case "Deploying":
       return progress.hasBuild

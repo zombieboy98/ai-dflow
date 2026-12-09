@@ -82,7 +82,9 @@ The hosted sequence is Code review → QA → Merge. PR reviews currently post a
 
 Apply [QA worker SQL](../supabase/setup/qa_worker.sql) after the Code Reviewer SQL. A clean review of a task-linked PR starts QA for that commit. The smoke job runs the embedded Pocket Courier browser test on desktop and mobile without database or model credentials. The dashboard records the attempt and links to its workflow and Playwright evidence.
 
-The smoke test checks movement, parcel delivery, level unlock, and progress persistence. A pass leaves task-specific acceptance testing pending. To smoke-test an already-reviewed task or retry a failed run, open **Actions → QA smoke tests → Run workflow** on `main` and provide the task ID and reviewed commit SHA.
+The smoke test checks movement, parcel delivery, level unlock, and progress persistence. QA also reads the acceptance criteria approved in the task. The first browser checks cover the pink courier's gameplay appearance and visible marker in light and dark themes. Tests run from trusted workflow code against the reviewed game. Acceptance passes only when every approved criterion has coverage and passes on both desktop and mobile. Unsupported criteria remain pending. To test an already-reviewed task or retry a failed run, open **Actions → QA smoke tests → Run workflow** on `main` and provide the task ID and reviewed commit SHA.
+
+After QA acceptance passes, the delivery flow shows Merge as pending. The merge step must recheck the exact PR head, the current base, required checks, and engineer approvals. Conflict fixes belong to Developer and return the new commit to Code review and QA. Build or release failures belong to Developer as follow-up work with links to the failed run. Automated merge and release recovery remain separate implementation work.
 
 ## Enforce the patch boundary
 

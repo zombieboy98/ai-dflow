@@ -27,13 +27,14 @@ export function finishQaSmoke(
   { taskId, head, repository, run }: QaTarget,
   result: SmokeResult,
   artifact: string | null,
+  acceptance: "passed" | "pending" | "failed" | null,
 ) {
   const failure = result.outcome === "reproduced" ? result : null;
   return queryValue(
     (sql) => sql<{ value: boolean }[]>`
-      select public.finish_qa_smoke(
+      select public.finish_qa_checks(
         ${taskId}::uuid, ${head}, ${repository}, ${run}, ${result.outcome}, ${artifact},
-        ${failure?.project ?? null}, ${failure?.reproduction ?? null}, ${failure?.actual ?? null}
+        ${failure?.project ?? null}, ${failure?.reproduction ?? null}, ${failure?.actual ?? null}, ${acceptance}
       ) as value`,
   );
 }

@@ -64,6 +64,8 @@ const eventTitles: Readonly<Record<string, string>> = {
   "qa-smoke-started": "QA smoke tests started",
   "qa-smoke-passed": "QA smoke tests passed",
   "qa-smoke-failed": "QA smoke tests failed",
+  "qa-acceptance-passed": "QA acceptance criteria passed",
+  "qa-acceptance-failed": "QA acceptance checks failed",
 };
 
 const completedEvents = new Set([
@@ -78,6 +80,7 @@ const completedEvents = new Set([
   "review-fixes-pushed",
   "code-review-approved",
   "qa-smoke-passed",
+  "qa-acceptance-passed",
   "task-released",
 ]);
 

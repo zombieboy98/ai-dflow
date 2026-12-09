@@ -38,6 +38,8 @@ jobs:
     timeout-minutes: 5
     outputs:
       claimed: ${{ steps.claim.outputs.claimed }}
+      acceptance: ${{ steps.claim.outputs.acceptance }}
+      criteria: ${{ steps.claim.outputs.criteria }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -61,10 +63,16 @@ jobs:
     timeout-minutes: 12
     outputs:
       artifact: ${{ steps.evidence.outputs.artifact-id }}
+      smoke: ${{ steps.smoke.outcome }}
+      acceptance: ${{ steps.acceptance.outcome }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
           ref: ${{ inputs.head }}
+          path: candidate
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -72,12 +80,25 @@ jobs:
           package-manager-cache: false
       - run: npm install --global pnpm@10.34.9
       - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
+        working-directory: candidate
       - run: pnpm exec playwright install --with-deps chromium
-      - run: |
+      - id: smoke
+        working-directory: candidate
+        run: |
           mkdir -p "$RUNNER_TEMP/hosted-qa"
           pnpm test:e2e --grep 'plays the embedded game and preserves progress after reload' --reporter=json --output "$RUNNER_TEMP/hosted-qa/browser"
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/hosted-qa/report.json
+      - id: acceptance
+        if: needs.claim.outputs.acceptance == 'true'
+        run: |
+          printf '%s\n' "$QA_CRITERIA" > "$RUNNER_TEMP/hosted-qa/criteria.json"
+          pnpm exec playwright test --config qa/acceptance.config.ts --reporter=json --output "$RUNNER_TEMP/hosted-qa/acceptance"
+        env:
+          QA_CANDIDATE_DIRECTORY: ${{ github.workspace }}/candidate
+          QA_CRITERIA: ${{ needs.claim.outputs.criteria }}
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/hosted-qa/acceptance.json
       - id: evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
@@ -112,5 +133,6 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GH_TOKEN: ${{ github.token }}
-          QA_JOB_RESULT: ${{ needs.smoke.result }}
+          QA_SMOKE_RESULT: ${{ needs.smoke.outputs.smoke || 'skipped' }}
+          QA_ACCEPTANCE_RESULT: ${{ needs.smoke.outputs.acceptance || 'skipped' }}
           QA_ARTIFACT_ID: ${{ needs.smoke.outputs.artifact }}

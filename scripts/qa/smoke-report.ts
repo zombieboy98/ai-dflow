@@ -17,17 +17,23 @@ function testsIn(suites: unknown): Readonly<Record<string, unknown>>[] {
 export function parseSmokeReport(
   value: unknown,
   jobResult: string,
+  checksPerProject = 1,
 ): SmokeResult {
   const report = asRecord(value);
   const fallback = { outcome: "infrastructure-error" } as const;
   if (!report || !Array.isArray(report["errors"]) || report["errors"].length)
     return fallback;
   const tests = testsIn(report["suites"]);
-  const desktop = tests.find((test) => test["projectName"] === "desktop");
-  const mobile = tests.find((test) => test["projectName"] === "mobile");
-  if (tests.length !== 2 || !desktop || !mobile) return fallback;
-
-  const results = [desktop, mobile].map((test) => records(test["results"]));
+  const projects = ["desktop", "mobile"] as const;
+  const groups = projects.map((project) =>
+    tests.filter((test) => test["projectName"] === project),
+  );
+  if (
+    tests.length !== checksPerProject * 2 ||
+    groups.some((group) => group.length !== checksPerProject)
+  )
+    return fallback;
+  const results = tests.map((test) => records(test["results"]));
   if (results.some((items) => items.length !== 1)) return fallback;
   const outcomes = results.flat();
   if (
@@ -36,8 +42,9 @@ export function parseSmokeReport(
   )
     return { outcome: "passed" };
 
-  for (const project of ["desktop", "mobile"] as const) {
-    const result = outcomes[project === "desktop" ? 0 : 1];
+  for (const [index, result] of outcomes.entries()) {
+    const project = tests[index]?.["projectName"];
+    if (project !== "desktop" && project !== "mobile") continue;
     if (result?.["status"] !== "failed") continue;
     if (
       !records(result["errors"]).some(
@@ -51,9 +58,8 @@ export function parseSmokeReport(
       outcome: "reproduced",
       project,
       reproduction:
-        "Run the embedded Pocket Courier smoke test and follow the failing browser's trace.",
-      actual:
-        "The browser smoke test stopped before completing the delivery and persistence checks.",
+        "Run the linked Pocket Courier browser check and follow the failure trace.",
+      actual: "The browser assertion did not match the expected behavior.",
     };
   }
   return fallback;

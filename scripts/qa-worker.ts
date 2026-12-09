@@ -18,6 +18,7 @@ import {
   verifyPull,
 } from "./developer/github.ts";
 import { parseSmokeReport } from "./qa/smoke-report.ts";
+import { acceptancePlan } from "../qa/acceptance-plan.ts";
 
 const repository = setting("GITHUB_REPOSITORY").toLowerCase();
 const taskId = setting("QA_TASK_ID");
@@ -34,39 +35,85 @@ if (
     "QA requires an approved delivery task and a workflow from main",
   );
 
-async function matchesPull() {
+async function reviewedTask() {
   const active = await readDeveloperTask(repository);
   const approval = parseTrackedChangeRequest(active?.approval);
   if (!active?.pr || approval?.taskId !== taskId || active.head !== head)
-    return false;
+    return null;
   const api = github(setting("GH_TOKEN"));
   const pull = record(await api(`repos/${repository}/pulls/${active.pr}`));
-  return verifyPull(pull, repository, `agent/${taskId}`, "main") === head;
+  return verifyPull(pull, repository, `agent/${taskId}`, "main") === head
+    ? approval
+    : null;
+}
+
+function requiredCriteria(
+  approval: NonNullable<Awaited<ReturnType<typeof reviewedTask>>>,
+) {
+  return [
+    ...new Set([
+      ...approval.request.criteria,
+      ...(approval.scope?.criteria ?? []),
+    ]),
+  ];
+}
+
+function readReport(name: string) {
+  return readFile(join(setting("RUNNER_TEMP"), "hosted-qa", name), "utf8")
+    .then((contents): unknown => JSON.parse(contents))
+    .catch(() => null);
 }
 
 switch (process.argv[2]) {
-  case "claim":
-    if ((await matchesPull()) && (await claimQaSmoke(target)))
-      await appendFile(setting("GITHUB_OUTPUT"), "claimed=true\n");
+  case "claim": {
+    const approval = await reviewedTask();
+    if (!approval || !(await claimQaSmoke(target))) break;
+    const criteria = requiredCriteria(approval);
+    const hasChecks = acceptancePlan(criteria).some(
+      ({ check }) => check !== null,
+    );
+    await appendFile(
+      setting("GITHUB_OUTPUT"),
+      `claimed=true\nacceptance=${hasChecks}\ncriteria=${JSON.stringify(criteria)}\n`,
+    );
     break;
+  }
   case "finish": {
-    const report = await readFile(
-      join(setting("RUNNER_TEMP"), "hosted-qa", "report.json"),
-      "utf8",
-    )
-      .then((contents): unknown => JSON.parse(contents))
-      .catch(() => null);
-    const result: SmokeResult = (await matchesPull().catch(() => false))
-      ? parseSmokeReport(report, setting("QA_JOB_RESULT"))
-      : { outcome: "infrastructure-error" };
+    const approval = await reviewedTask().catch(() => null);
+    let result: SmokeResult = { outcome: "infrastructure-error" };
+    let acceptance: "passed" | "pending" | "failed" | null = null;
+    if (approval) {
+      result = parseSmokeReport(
+        await readReport("report.json"),
+        setting("QA_SMOKE_RESULT"),
+      );
+      if (result.outcome === "passed") {
+        const plan = acceptancePlan(requiredCriteria(approval));
+        const automated = plan.filter(({ check }) => check !== null);
+        if (automated.length) {
+          result = parseSmokeReport(
+            await readReport("acceptance.json"),
+            setting("QA_ACCEPTANCE_RESULT"),
+            automated.length,
+          );
+        }
+        acceptance =
+          result.outcome !== "passed"
+            ? "failed"
+            : automated.length > 0 && automated.length === plan.length
+              ? "passed"
+              : "pending";
+      }
+    }
     const finished = await finishQaSmoke(
       target,
       result,
       process.env["QA_ARTIFACT_ID"] || null,
+      acceptance,
     );
     if (!finished) throw new Error("QA no longer owns the reviewed commit");
     if (result.outcome !== "passed")
-      throw new Error("The QA smoke checks did not pass");
+      throw new Error("The required QA browser checks did not pass");
     break;
   }
   default:
