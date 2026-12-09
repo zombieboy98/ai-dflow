@@ -27,6 +27,7 @@ export type DeliveryProgress = Readonly<{
     | "build-failed"
     | "release-failed"
     | null;
+  timings?: DeliveryTimings;
   hasBuild: boolean;
   dispatch: "queued" | "failed" | "run-failed" | null;
 }>;
@@ -41,20 +42,24 @@ const complete = (detail: string): Step => ({ detail, state: "complete" });
 const attention = (detail: string): Step => ({ detail, state: "attention" });
 
 export const deliverySteps = [
-  ["Change request", "visitor"],
-  ["Analysis", "analyst"],
-  ["Your approval", "visitor"],
-  ["Task creation", "system"],
-  ["Developer agent", "developer"],
-  ["Pull request", "developer"],
-  ["Code review", "reviewer"],
-  ["QA", "tester"],
-  ["Merge", "automation"],
-  ["Build", "system"],
-  ["Release", "system"],
+  ["request", "Change Request", "visitor"],
+  ["analysis", "Analysis", "analyst"],
+  ["approval", "User Approval", "visitor"],
+  ["creation", "Task Creation", "system"],
+  ["developer", "Build", "developer"],
+  ["pull-request", "Pull Request", "developer"],
+  ["review", "Code Review", "reviewer"],
+  ["test", "Test", "tester"],
+  ["merge", "Merge", "automation"],
+  ["build", "Build", "system"],
+  ["release", "Release", "system"],
 ] as const;
 
 export type DeliveryStep = (typeof deliverySteps)[number][0];
+export type DeliveryTiming = Readonly<{ start: string; end: string | null }>;
+export type DeliveryTimings = Readonly<
+  Partial<Record<DeliveryStep, DeliveryTiming>>
+>;
 
 function pickupStep(dispatch: DeliveryProgress["dispatch"] | undefined): Step {
   if (dispatch === "failed") return attention("Dispatch failed");
@@ -71,7 +76,7 @@ function codeReviewStep(progress: CodeReviewProgress | null | undefined): Step {
     case "failed":
       return attention("Retry needed");
     case "approved":
-      return complete("Approved");
+      return complete("Passed");
     case "changes-requested":
       return attention("Changes requested");
     default:
@@ -115,11 +120,11 @@ export function projectDeliveryFlow(
   const acceptancePassed = testing && progress?.qa === "acceptance-passed";
   const releaseStatus = progress?.releaseStatus;
   const steps: Record<DeliveryStep, Step> = {
-    "Change request":
+    request:
       saved || analyzing || conversation || analysis
         ? complete("Received")
         : idle,
-    Analysis: saved
+    analysis: saved
       ? complete("Accepted")
       : analyzing
         ? current("In progress")
@@ -130,7 +135,7 @@ export function projectDeliveryFlow(
             : conversation
               ? current("Needs details")
               : idle,
-    "Your approval":
+    approval:
       saved || approval === "approved"
         ? complete("Approved")
         : approval === "rejected"
@@ -138,12 +143,12 @@ export function projectDeliveryFlow(
           : draft
             ? current("Waiting")
             : idle,
-    "Task creation": saved
+    creation: saved
       ? complete("Saved")
       : saving
         ? current("In progress")
         : idle,
-    "Developer agent":
+    developer:
       saved && !ready
         ? current("Engineer approval")
         : stage === "Doing"
@@ -153,13 +158,13 @@ export function projectDeliveryFlow(
             : saved
               ? pickupStep(progress?.dispatch)
               : idle,
-    "Pull request": hasPullRequest ? complete("Opened") : idle,
-    "Code review": pastReview
+    "pull-request": hasPullRequest ? complete("Opened") : idle,
+    review: pastReview
       ? complete("Completed")
       : stage === "Review"
         ? codeReviewStep(progress?.codeReview)
         : idle,
-    QA:
+    test:
       deploying || released || acceptancePassed
         ? complete("Passed")
         : progress?.qa === "smoke-passed"
@@ -171,7 +176,7 @@ export function projectDeliveryFlow(
               : approved
                 ? pending()
                 : idle,
-    Merge:
+    merge:
       deploying || released
         ? complete("Merged")
         : acceptancePassed && releaseStatus === "merge-failed"
@@ -181,7 +186,7 @@ export function projectDeliveryFlow(
             : acceptancePassed
               ? pending()
               : idle,
-    Build:
+    build:
       released || progress?.hasBuild
         ? complete("Built")
         : deploying && releaseStatus === "build-failed"
@@ -189,7 +194,7 @@ export function projectDeliveryFlow(
           : deploying
             ? current("In progress")
             : idle,
-    Release: released
+    release: released
       ? complete("Released")
       : deploying && releaseStatus === "release-failed"
         ? attention("Retry needed")
@@ -244,7 +249,7 @@ export function deliveryStatus({
         case "approved":
           return progress.qa === "failed"
             ? "QA browser checks need attention"
-            : "Code review approved. Waiting for QA";
+            : "Code review passed. Waiting for QA";
         case "changes-requested":
           return "Code review requested changes";
         default:

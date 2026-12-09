@@ -9,6 +9,11 @@ import {
   type DeveloperDispatchEvent,
 } from "../lib/developer-dispatch-state.ts";
 import type { DeliveryProgress } from "../lib/delivery-progress.ts";
+import {
+  deliveryTimings,
+  timedDeliveryEvents,
+  type TimedDeliveryEvent,
+} from "../lib/delivery-timing.ts";
 import { readCodeReviewState } from "./code-review-service.ts";
 import { queryValue } from "./postgres.ts";
 
@@ -35,8 +40,9 @@ export async function getDeliveryProgress(previousTaskId: string | null) {
     (sql) => sql<
       {
         value:
-          | (Omit<DeliveryProgress, "dispatch"> & {
+          | (Omit<DeliveryProgress, "dispatch" | "timings"> & {
               head: string | null;
+              timingEvents: TimedDeliveryEvent[];
               dispatchEvent: DeveloperDispatchEvent | null;
               secondsSinceDispatch: number;
             })
@@ -48,6 +54,7 @@ export async function getDeliveryProgress(previousTaskId: string | null) {
         'taskId', t.id, 'stage', t.stage, 'readiness', r.readiness,
         'hasPullRequest', t.github_pr_number is not null, 'hasBuild', t.build_number is not null,
         'head', t.head_sha,
+        'timingEvents', coalesce(timeline.events, '[]'::jsonb),
         'qa', qa.status,
         'releaseStatus', delivery_event.status,
         'dispatchEvent', dispatch.kind,
@@ -59,6 +66,14 @@ export async function getDeliveryProgress(previousTaskId: string | null) {
         where task_id = t.id and kind in ${sql([...developerDispatchEvents])}
         order by occurred_at desc, id desc limit 1
       ) dispatch on true
+      left join lateral (
+        select jsonb_agg(
+          jsonb_build_object('kind', kind, 'at', occurred_at, 'head', head_sha)
+          order by occurred_at, id
+        ) as events
+        from delivery.workflow_events
+        where task_id = t.id and kind in ${sql([...timedDeliveryEvents])}
+      ) timeline on true
       left join lateral (
         select case kind
           when 'qa-smoke-started' then case when occurred_at > now() - interval '20 minutes' then 'running' else 'failed' end
@@ -86,7 +101,13 @@ export async function getDeliveryProgress(previousTaskId: string | null) {
     ) as value`,
   );
   if (!progress) return null;
-  const { head, dispatchEvent, secondsSinceDispatch, ...delivery } = progress;
+  const {
+    head,
+    timingEvents,
+    dispatchEvent,
+    secondsSinceDispatch,
+    ...delivery
+  } = progress;
   const codeReview =
     delivery.stage === "Review" && head
       ? await readCodeReviewState(delivery.taskId, head)
@@ -94,6 +115,7 @@ export async function getDeliveryProgress(previousTaskId: string | null) {
   return {
     ...delivery,
     codeReview,
+    timings: deliveryTimings(timingEvents, head, { ...delivery, codeReview }),
     dispatch: developerDispatchStatus(dispatchEvent),
     canResumeDeveloper:
       delivery.stage === "Todo" &&

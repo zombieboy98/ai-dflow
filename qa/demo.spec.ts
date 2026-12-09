@@ -291,11 +291,13 @@ test("shows the live intake steps, returns to waiting, and enforces the cooldown
     isMobile,
     "The local dashboard shares one intake slot and cooldown.",
   );
+  const availability = await page.request.get("/api/change-requests");
+  expect(availability.ok()).toBeTruthy();
   await page.goto("/");
   const flow = page.getByRole("region", { name: "Delivery flow" });
   await expect(flow).toContainText("Waiting for a change request");
-  await expect(flow).toContainText("Task creation");
-  await expect(flow).toContainText("QA");
+  await expect(flow).toContainText("Task Creation");
+  await expect(flow).toContainText("Test");
 
   await page.getByRole("button", { name: "Suggest a change" }).click();
   const dialog = page.getByRole("dialog", { name: "Suggest a change" });
@@ -383,19 +385,31 @@ test("shows queued, working, and completed developer steps as the task advances"
           hasPullRequest: stage === "Review" || stage === "Released",
           hasBuild: stage === "Released",
           dispatch: "queued",
+          timings: {
+            analysis: {
+              start: "2026-01-01T00:00:00Z",
+              end: "2026-01-01T00:00:58Z",
+            },
+            ...(stage === "Review" && {
+              developer: {
+                start: "2026-01-01T00:01:00Z",
+                end: "2026-01-01T00:04:50Z",
+              },
+            }),
+          },
         },
       },
     }),
   );
   await page.goto("/");
   const flow = page.getByRole("region", { name: "Delivery flow" });
-  const developer = flow
-    .getByRole("listitem")
-    .filter({ hasText: "Developer agent" });
+  const developer = flow.locator('[data-step="developer"]');
   const pullRequest = flow
     .getByRole("listitem")
-    .filter({ hasText: "Pull request" });
+    .filter({ hasText: "Pull Request" });
   await expect(developer).toContainText("Queued");
+  await expect(flow.getByText("Build", { exact: true })).toHaveCount(2);
+  await expect(flow.locator('[data-step="analysis"] time')).toHaveText("58s");
   await expect(developer.locator(".flow-icons svg")).toHaveCount(1);
   await expect(pullRequest.locator(".actor-badge")).toHaveAttribute(
     "data-actor",
@@ -403,7 +417,7 @@ test("shows queued, working, and completed developer steps as the task advances"
   );
   const codeReview = flow
     .getByRole("listitem")
-    .filter({ hasText: "Code review" });
+    .filter({ hasText: "Code Review" });
   await expect(codeReview).toContainText("Idle");
   await developer.getByRole("button").click();
   const details = page.getByRole("dialog", {
@@ -418,6 +432,7 @@ test("shows queued, working, and completed developer steps as the task advances"
 
   stage = "Review";
   await expect(developer).toContainText("Completed", { timeout: 7000 });
+  await expect(developer.locator("time")).toHaveText("3m50s");
   await expect(developer.locator(".flow-check")).toBeVisible();
   await expect(pullRequest.locator(".flow-check")).toBeVisible();
   await expect(flow.locator('[data-state="complete"] .flow-check')).toHaveCount(
@@ -576,9 +591,9 @@ test("retries a stalled code review and opens verification links in its history"
 
   state = "approved";
   await expect(
-    flow.getByText("Code review approved. Waiting for QA", { exact: true }),
+    flow.getByText("Code review passed. Waiting for QA", { exact: true }),
   ).toBeVisible({ timeout: 7000 });
-  await flow.getByRole("button", { name: /Code review.*Approved/ }).click();
+  await flow.getByRole("button", { name: /Code Review.*Passed/ }).click();
   const dialog = page.getByRole("dialog", { name: "Change the delivery dot" });
   const reviewEvidence = dialog.getByRole("link", { name: "View code review" });
   await expect(reviewEvidence).toHaveAttribute(

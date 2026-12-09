@@ -352,7 +352,7 @@ export function SuggestChange({
   });
   const flowStatus = deliveryStatus({
     progress,
-    developer: flow["Developer agent"].detail,
+    developer: flow.developer.detail,
     availability,
     analyzing: pending && !showReview,
     saving: pending && showReview,
@@ -402,17 +402,18 @@ export function SuggestChange({
         </header>
         <DeliverySteps
           progress={flow}
+          timings={progress?.timings}
           taskId={progress?.taskId ?? saved?.taskId}
           actions={{
             ...(progress?.canResumeDeveloper && {
-              "Developer agent": {
+              developer: {
                 label: "Resume Developer Agent",
                 busy: resumingDeveloper,
                 onClick: () => void resumeDeveloper(),
               },
             }),
             ...(retryTarget?.canRetry && {
-              "Code review": {
+              review: {
                 label: "Retry code review",
                 busy: retryingReview,
                 onClick: () => void retryCodeReview(),

@@ -17,6 +17,10 @@ import {
   taskHistory,
   type RecordedTaskEvent,
 } from "../../dashboard/src/lib/task-history.ts";
+import {
+  deliveryTimings,
+  formatDeliveryDuration,
+} from "../../dashboard/src/lib/delivery-timing.ts";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
 import { canResumeDeveloper } from "../../dashboard/src/lib/developer-dispatch-state.ts";
@@ -170,14 +174,20 @@ void test("the acceptance plan keeps unsupported approved criteria pending", () 
     acceptancePlan([
       "Courier sprite/appearance is pink in gameplay.",
       "Any courier references shown in UI match the new pink color.",
+      "Courier is displayed in cyan in gameplay.",
+      "Any relevant UI or sprite references for the courier also use cyan.",
+      "No other courier behavior is changed.",
       "Undo restores the previous move count.",
       "The courier is not pink.",
     ]).map(({ number, check }) => [number, check]),
     [
-      [1, "gameplay"],
-      [2, "ui"],
-      [3, null],
-      [4, null],
+      [1, { kind: "gameplay", color: "pink" }],
+      [2, { kind: "ui", color: "pink" }],
+      [3, { kind: "gameplay", color: "cyan" }],
+      [4, { kind: "ui", color: "cyan" }],
+      [5, { kind: "courier-behavior" }],
+      [6, null],
+      [7, null],
     ],
   );
 });
@@ -486,6 +496,32 @@ void test("dispatch distinguishes a truncated PEM from a missing GitHub installa
         ),
     ),
     /installation was not found/,
+  );
+});
+
+void test("delivery durations track the current review attempt and the tested commit", () => {
+  const start = "2026-01-01T00:04:00Z";
+  const end = "2026-01-01T00:07:50Z";
+  const timings = deliveryTimings(
+    [
+      { kind: "code-review-started", at: "2026-01-01T00:00:00Z", head },
+      { kind: "code-review-failed", at: "2026-01-01T00:03:00Z", head },
+      { kind: "code-review-started", at: start, head },
+      { kind: "code-review-approved", at: end, head: "b".repeat(40) },
+    ],
+    head,
+    {
+      stage: "Review",
+      codeReview: { head, status: "running", canRetry: false },
+    },
+  );
+  assert.deepEqual(timings.review, { start, end: null });
+  assert.deepEqual(
+    formatDeliveryDuration({ start, end: null }, Date.parse(end)),
+    {
+      label: "3m50s",
+      dateTime: "PT230S",
+    },
   );
 });
 

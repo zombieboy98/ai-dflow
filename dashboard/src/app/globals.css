@@ -513,6 +513,8 @@ dialog h3 {
 }
 
 .delivery-flow li {
+  display: flex;
+  flex-direction: column;
   border: 1px solid var(--line);
   border-radius: 7px;
   font-size: 0.78rem;
@@ -522,9 +524,10 @@ dialog h3 {
 
 .flow-step-button,
 .flow-step-content {
-  display: block;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
   width: 100%;
-  height: 100%;
   padding: 6px 8px;
 }
 
@@ -623,9 +626,11 @@ dialog h3 {
   font-size: 0.85rem;
 }
 
-.delivery-flow li:has(.flow-retry) {
-  display: flex;
-  flex-direction: column;
+.flow-duration {
+  align-self: flex-end;
+  margin: 0 8px 6px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .delivery-flow .flow-retry {
