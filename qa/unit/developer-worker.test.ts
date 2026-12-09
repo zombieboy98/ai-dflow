@@ -1,5 +1,10 @@
 import { publishReview } from "../../scripts/reviewer/review.ts";
 import {
+  readPullDiff,
+  readReviewablePull,
+} from "../../scripts/reviewer/pull-request.ts";
+import { reviewPullRequest } from "../../agents/src/responses-delivery.ts";
+import {
   taskHistory,
   type RecordedTaskEvent,
 } from "../../dashboard/src/lib/task-history.ts";
@@ -23,6 +28,93 @@ const path = "game/src/style.css";
 const taskId = "d39c3ae9-f55a-4cd6-b842-815bc8fd0b1e";
 const head = "a".repeat(40);
 const reviewer = { login: "engineer", type: "User" };
+
+void test("pull request review reads fork patches for the event head without a delivery task", async () => {
+  const repository = "example/game";
+  const base = {
+    ref: "main",
+    sha: "b".repeat(40),
+    repo: { full_name: repository },
+  };
+  const patch = "@@ -2,1 +2,1 @@\n-old\n+new";
+  const file = {
+    filename: path,
+    status: "modified",
+    patch,
+    additions: 1,
+    deletions: 1,
+  };
+  const pull = {
+    state: "open",
+    title: "Improve delivery contrast",
+    body: "Describe the expected behavior.",
+    changed_files: 1,
+    base,
+    head: {
+      ref: `agent/${taskId}`,
+      sha: head,
+      repo: { full_name: "contributor/game" },
+    },
+  };
+  const api = (endpoint: string) =>
+    Promise.resolve(
+      endpoint.startsWith("repos/example/game/pulls/7/files?") ? [file] : pull,
+    );
+  const current = await readReviewablePull(api, repository, 7, head);
+  assert.ok(current);
+  const { diff, lines } = await readPullDiff(
+    api,
+    current.path,
+    current.changedFiles,
+  );
+  assert.deepEqual(lines.get(path), new Set([2]));
+  await assert.rejects(readPullDiff(api, current.path, 2), /incomplete/);
+  await assert.rejects(
+    readPullDiff(
+      () => Promise.resolve([{ ...file, additions: 2 }]),
+      current.path,
+      1,
+    ),
+    /truncated/,
+  );
+
+  const output = { verdict: "approve", findings: [] };
+  const context = {
+    title: current.title,
+    description: current.description,
+    head,
+    diff,
+  };
+  const result = await reviewPullRequest(
+    context,
+    {
+      endpoint: new URL("https://example.com/responses"),
+      apiKey: "test",
+      modelPrefix: "",
+    },
+    (_url, init) => {
+      assert.equal(typeof init?.body, "string");
+      const body = JSON.parse(init?.body as string) as { input: string };
+      assert.deepEqual(JSON.parse(body.input), context);
+      return Promise.resolve(
+        Response.json({
+          status: "completed",
+          output: [
+            {
+              type: "message",
+              role: "assistant",
+              content: [{ type: "output_text", text: JSON.stringify(output) }],
+            },
+          ],
+        }),
+      );
+    },
+  );
+  assert.deepEqual(result, output);
+  assert.equal(await readReviewablePull(api, repository, 7, base.sha), null);
+  pull.head.repo.full_name = repository;
+  assert.equal(await readReviewablePull(api, repository, 7, head), null);
+});
 
 void test("developer resume waits out the cooldown and skips accepted or running work", () => {
   for (const event of [

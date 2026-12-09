@@ -6,21 +6,20 @@ import {
   record,
   type GithubApi,
 } from "../developer/github.ts";
-import type {
-  ReviewTarget,
-  ReviewVerdict,
-} from "../../dashboard/src/services/code-review-service.ts";
+import type { ReviewVerdict } from "../../dashboard/src/services/code-review-service.ts";
 
 export type CodeReview = AgentOutputs["reviewer"];
 
-function marker({ taskId, head }: ReviewTarget) {
-  return `AI-DFlow code review for ${taskId} at ${head}`;
+type PullReviewTarget = Readonly<{ taskId?: string; pr: number; head: string }>;
+
+function marker({ taskId, pr, head }: PullReviewTarget) {
+  return `AI-DFlow code review for ${taskId ?? `PR #${pr}`} at ${head}`;
 }
 
 export async function findPublishedReview(
   api: GithubApi,
   pullPath: string,
-  target: ReviewTarget,
+  target: PullReviewTarget,
 ): Promise<{ id: number; verdict: ReviewVerdict } | null> {
   const reviews = await listGithub(api, `${pullPath}/reviews`);
   for (const review of reviews) {
@@ -52,7 +51,7 @@ function findingText(message: string) {
 export async function publishReview(
   api: GithubApi,
   pullPath: string,
-  target: ReviewTarget,
+  target: PullReviewTarget,
   review: CodeReview,
 ): Promise<{ id: number; verdict: ReviewVerdict }> {
   const existing = await findPublishedReview(api, pullPath, target);

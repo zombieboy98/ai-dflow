@@ -3,7 +3,7 @@ name: pocket-courier-reviewer
 description: Review a read-only Pocket Courier commit for behavioral defects, security risks, and production readiness.
 ---
 
-Use the assigned diff, approved acceptance criteria, and relevant game source at the assigned commit. Trace changed behavior from input through state to the visible result. Check interactions with existing saves, reset and level transitions, and the iframe contract when the diff touches those areas.
+Use the assigned diff and the available acceptance criteria or pull request description. Trace changed behavior from input through state to the visible result. Check interactions with existing saves, reset and level transitions, and the iframe contract when the diff touches those areas.
 
 Report defects introduced or exposed by the change. Look for trust-boundary or permission mistakes, unsafe handling of untrusted input, sensitive data exposure, data loss, invalid state transitions, and failures under supported edge cases. Where relevant, inspect retry behavior, repeated operations, ordering, failure recovery, and compatibility with existing data.
 

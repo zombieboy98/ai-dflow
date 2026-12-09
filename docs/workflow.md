@@ -72,6 +72,10 @@ Apply [Code Reviewer SQL](../supabase/setup/code_reviewer.sql) after the Develop
 
 Successful Developer publication starts Code Reviewer for the exact PR commit. The analysis job reads the diff and uses a read-only GitHub token. A separate publishing job posts the verdict and findings as a GitHub review comment. Task history links to the exact review, the draft PR, and the review workflow. Engineer approval and hosted QA retain their own gates.
 
+Pull requests targeting `main` also get a review when opened, reopened, marked ready, or updated. Same-repository branches in the reserved `agent/<task-id>` namespace use the Developer handoff. Other pull requests use their title, description, and changed files from GitHub. The workflow checks out the trusted base and treats the submitted patch as data, including for forks. It rechecks the PR head before publishing. Incomplete or oversized diffs require manual review.
+
+The hosted sequence is Code review → QA → Merge. PR reviews currently post a verdict as a GitHub review comment. Official approval, hosted QA, and merge automation are separate integration work.
+
 **Retry code review** appears if the reviewer has not claimed the commit after 60 seconds, if a queued or failed attempt has aged 60 seconds, or if a running claim expires after 15 minutes. The database reserves the retry for the current task and commit and accepts only one live review claim. Completed reviews stay attached to their commit. A new published fix starts a fresh review.
 
 ## Enforce the patch boundary
