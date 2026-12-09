@@ -106,7 +106,7 @@ jobs:
       contents: read
       pull-requests: write
       checks: read
-      statuses: read
+      statuses: write
     with:
       task_id: ${{ inputs.task_id }}
       head: ${{ inputs.head }}

@@ -20,6 +20,7 @@ import {
   hasReleaseApproval,
   markReady,
   pullForRelease,
+  releaseBase,
   requiredChecks,
   tagRelease,
 } from "./release/github.ts";
@@ -169,8 +170,9 @@ async function merge() {
       );
       return;
     }
+    const base = await releaseBase(read, repository);
     const compared = record(
-      await read(`repos/${repository}/compare/${pr.base}...${head}`),
+      await read(`repos/${repository}/compare/${base}...${head}`),
     );
     if (
       pr.pull["mergeable"] === false ||
@@ -199,7 +201,7 @@ async function merge() {
       head,
     );
     if (
-      current.base !== pr.base ||
+      (await releaseBase(read, repository)) !== base ||
       current.pull["mergeable"] !== true ||
       current.pull["draft"] !== false ||
       !(await getReleaseTarget(target))
@@ -225,7 +227,7 @@ async function merge() {
       throw new Error(
         "GitHub did not merge the PR. Check required reviews and branch rules.",
       );
-    await recordMerge(read, sha(result["sha"]), pr.base);
+    await recordMerge(read, sha(result["sha"]), base);
   } catch (error) {
     await recordReleaseStep(target, "merge-failed", run, null);
     throw error;
@@ -279,6 +281,16 @@ async function recordProduction(commit: string) {
 }
 
 switch (process.argv[2]) {
+  case "target": {
+    const delivery = await getReleaseTarget(target);
+    if (delivery?.stage === "Testing") {
+      await appendFile(setting("GITHUB_OUTPUT"), `pr=${delivery.pr}\n`);
+    }
+    break;
+  }
+  case "policy-failed":
+    await recordReleaseStep(target, "merge-failed", run, null);
+    break;
   case "approve":
     await approve();
     break;
@@ -292,5 +304,7 @@ switch (process.argv[2]) {
     await recordProduction(sha(setting("RELEASE_MERGE_SHA")));
     break;
   default:
-    throw new Error("Expected approve, merge, build, or production");
+    throw new Error(
+      "Expected target, policy-failed, approve, merge, build, or production",
+    );
 }

@@ -42,7 +42,10 @@ const event = record(
     readFileSync(string(process.env["GITHUB_EVENT_PATH"]), "utf8"),
   ) as unknown,
 );
-const number = record(event["pull_request"] ?? event["issue"])["number"];
+const requestedPr = process.env["POLICY_PR_NUMBER"];
+const number = requestedPr
+  ? Number(requestedPr)
+  : record(event["pull_request"] ?? event["issue"])["number"];
 
 if (typeof number !== "number" || !Number.isSafeInteger(number) || number < 1) {
   throw new Error("Expected a pull request number");
@@ -60,6 +63,9 @@ const pullPath = `pulls/${number}`;
 const pull = record(api(pullPath));
 const base = sha(record(pull["base"])["sha"]);
 const head = sha(record(pull["head"])["sha"]);
+if (process.env["POLICY_HEAD"] && head !== process.env["POLICY_HEAD"]) {
+  throw new Error("The pull request no longer matches the release candidate");
+}
 const author = string(record(pull["user"])["login"]);
 const labels = list(pull["labels"]).map((item) => string(record(item)["name"]));
 

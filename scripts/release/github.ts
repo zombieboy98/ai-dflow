@@ -26,7 +26,12 @@ export async function pullForRelease(
     string(record(base["repo"])["full_name"]).toLowerCase() !== repository
   )
     throw new Error("The linked PR no longer matches the reviewed commit");
-  return { path, pull, base: sha(base["sha"]) };
+  return { path, pull };
+}
+
+export async function releaseBase(api: GithubApi, repository: string) {
+  const ref = record(await api(`repos/${repository}/git/ref/heads/main`));
+  return sha(record(ref["object"])["sha"]);
 }
 
 export async function requiredChecks(

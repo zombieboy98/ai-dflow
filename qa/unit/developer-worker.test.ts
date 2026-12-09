@@ -9,6 +9,7 @@ import { acceptancePlan } from "../acceptance-plan.ts";
 import {
   approveQaCommit,
   hasReleaseApproval,
+  releaseBase,
   requiredChecks,
 } from "../../scripts/release/github.ts";
 import { productionOrigin, servesCommit } from "../../scripts/release/site.ts";
@@ -36,6 +37,17 @@ const path = "game/src/style.css";
 const taskId = "d39c3ae9-f55a-4cd6-b842-815bc8fd0b1e";
 const head = "a".repeat(40);
 const reviewer = { login: "engineer", type: "User" };
+
+void test("release preflight reads the live main ref independently of the PR snapshot", async () => {
+  const main = "b".repeat(40);
+  assert.equal(
+    await releaseBase((path) => {
+      assert.equal(path, "repos/example/game/git/ref/heads/main");
+      return Promise.resolve({ object: { sha: main } });
+    }, "example/game"),
+    main,
+  );
+});
 
 void test("merge recognizes only QA's official approval on the acceptance-tested head", async () => {
   const pull = "repos/example/game/pulls/7";

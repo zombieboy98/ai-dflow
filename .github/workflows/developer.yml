@@ -122,7 +122,7 @@ jobs:
       contents: read
       pull-requests: write
       checks: read
-      statuses: read
+      statuses: write
     with:
       task_id: ${{ needs.publish.outputs.task_id }}
       head: ${{ needs.publish.outputs.head }}

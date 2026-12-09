@@ -177,6 +177,11 @@ jobs:
     needs: approve
     if: needs.approve.outputs.approved == 'true'
     uses: ./.github/workflows/release.yml
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: write
     with:
       task_id: ${{ inputs.task_id }}
       head: ${{ inputs.head }}
