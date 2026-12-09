@@ -132,7 +132,7 @@ button[aria-pressed="true"] {
 }
 
 .courier {
-  color: var(--accent);
+  color: #0891b2;
 }
 
 .status {
