@@ -180,7 +180,9 @@ jobs:
 
   release:
     needs: approve
-    if: needs.approve.outputs.approved == 'true'
+    if: >-
+      !cancelled() && needs.approve.result == 'success' &&
+      needs.approve.outputs.approved == 'true'
     uses: ./.github/workflows/release.yml
     permissions:
       contents: read
