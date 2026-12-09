@@ -576,7 +576,7 @@ test("retries a stalled code review and opens verification links in its history"
 
   state = "approved";
   await expect(
-    flow.getByText("Code review approved", { exact: true }),
+    flow.getByText("Code review approved. Waiting for QA", { exact: true }),
   ).toBeVisible({ timeout: 7000 });
   await flow.getByRole("button", { name: /Code review.*Approved/ }).click();
   const dialog = page.getByRole("dialog", { name: "Change the delivery dot" });

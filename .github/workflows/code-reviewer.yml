@@ -91,3 +91,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REVIEW_TASK_ID: ${{ inputs.task_id }}
           REVIEW_HEAD: ${{ inputs.head }}
+
+  qa:
+    needs: [review, publish-review]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && needs.review.result == 'success' &&
+      (needs.publish-review.result == 'success' || needs.publish-review.result == 'skipped')
+    uses: ./.github/workflows/qa.yml
+    with:
+      task_id: ${{ inputs.task_id }}
+      head: ${{ inputs.head }}
+    secrets:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}

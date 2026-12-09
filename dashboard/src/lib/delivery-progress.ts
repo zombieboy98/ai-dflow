@@ -20,6 +20,7 @@ export type DeliveryProgress = Readonly<{
   hasPullRequest: boolean;
   canResumeDeveloper?: boolean;
   codeReview?: CodeReviewProgress | null;
+  qa?: "running" | "smoke-passed" | "failed" | null;
   hasBuild: boolean;
   dispatch: "queued" | "failed" | "run-failed" | null;
 }>;
@@ -104,6 +105,7 @@ export function projectDeliveryFlow(
   const deploying = stage === "Deploying";
   const released = stage === "Released";
   const pastReview = testing || deploying || released;
+  const approved = progress?.codeReview?.status === "approved";
   const steps: Record<DeliveryStep, Step> = {
     "Change request":
       saved || analyzing || conversation || analysis
@@ -152,9 +154,15 @@ export function projectDeliveryFlow(
     QA:
       deploying || released
         ? complete("Passed")
-        : testing
-          ? current("In progress")
-          : idle,
+        : progress?.qa === "smoke-passed"
+          ? current("Acceptance pending")
+          : progress?.qa === "failed" && (testing || approved)
+            ? attention("Retry needed")
+            : testing
+              ? current("In progress")
+              : approved
+                ? pending()
+                : idle,
     Merge: deploying || released ? complete("Merged") : idle,
     Build:
       released || progress?.hasBuild
@@ -213,14 +221,20 @@ export function deliveryStatus({
         case "failed":
           return "Code review is waiting for a retry";
         case "approved":
-          return "Code review approved";
+          return progress.qa === "failed"
+            ? "QA smoke tests need attention"
+            : "Code review approved. Waiting for QA";
         case "changes-requested":
           return "Code review requested changes";
         default:
           return "Pull request ready for code review";
       }
     case "Testing":
-      return "QA is in progress";
+      if (progress.qa === "smoke-passed")
+        return "Smoke tests passed. Acceptance testing is pending";
+      return progress.qa === "failed"
+        ? "QA smoke tests need attention"
+        : "QA is in progress";
     case "Deploying":
       return progress.hasBuild
         ? "Release is in progress"

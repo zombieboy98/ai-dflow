@@ -4,6 +4,7 @@ import {
   readReviewablePull,
 } from "../../scripts/reviewer/pull-request.ts";
 import { reviewPullRequest } from "../../agents/src/responses-delivery.ts";
+import { parseSmokeReport } from "../../scripts/qa/smoke-report.ts";
 import {
   taskHistory,
   type RecordedTaskEvent,
@@ -28,6 +29,37 @@ const path = "game/src/style.css";
 const taskId = "d39c3ae9-f55a-4cd6-b842-815bc8fd0b1e";
 const head = "a".repeat(40);
 const reviewer = { login: "engineer", type: "User" };
+
+void test("hosted QA smoke evidence requires desktop and mobile results", () => {
+  const desktop = { projectName: "desktop", results: [{ status: "passed" }] };
+  const mobile = { projectName: "mobile", results: [{ status: "passed" }] };
+  const report = (...tests: object[]) => ({
+    errors: [],
+    suites: [{ specs: [{ tests }] }],
+  });
+  assert.deepEqual(parseSmokeReport(report(desktop, mobile), "success"), {
+    outcome: "passed",
+  });
+  assert.deepEqual(parseSmokeReport(report(desktop), "success"), {
+    outcome: "infrastructure-error",
+  });
+  assert.deepEqual(parseSmokeReport(report(desktop, mobile), "failure"), {
+    outcome: "infrastructure-error",
+  });
+  const failure = {
+    ...mobile,
+    results: [
+      {
+        status: "failed",
+        errors: [{ message: "Error: expect(locator).toBeVisible() failed" }],
+      },
+    ],
+  };
+  assert.equal(
+    parseSmokeReport(report(desktop, failure), "failure").outcome,
+    "reproduced",
+  );
+});
 
 void test("pull request review reads fork patches for the event head without a delivery task", async () => {
   const repository = "example/game";

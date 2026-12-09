@@ -61,6 +61,9 @@ const eventTitles: Readonly<Record<string, string>> = {
   "code-review-queued": "Code review queued",
   "code-review-started": "Code review started",
   "code-review-failed": "Code review failed",
+  "qa-smoke-started": "QA smoke tests started",
+  "qa-smoke-passed": "QA smoke tests passed",
+  "qa-smoke-failed": "QA smoke tests failed",
 };
 
 const completedEvents = new Set([
@@ -74,6 +77,7 @@ const completedEvents = new Set([
   "draft-pr-opened",
   "review-fixes-pushed",
   "code-review-approved",
+  "qa-smoke-passed",
   "task-released",
 ]);
 
@@ -98,11 +102,13 @@ function verificationLink(event: RecordedTaskEvent) {
     ? "View code review"
     : event.kind === "draft-pr-opened" || event.kind === "review-fixes-pushed"
       ? "View pull request"
-      : url.pathname.includes("/actions/runs/")
-        ? "View workflow run"
-        : event.actor === "qa"
-          ? "View QA evidence"
-          : "View evidence";
+      : event.actor === "qa" && url.pathname.includes("/artifacts/")
+        ? "View QA evidence"
+        : url.pathname.includes("/actions/runs/")
+          ? "View workflow run"
+          : event.actor === "qa"
+            ? "View QA evidence"
+            : "View evidence";
   return { label, url: url.href };
 }
 

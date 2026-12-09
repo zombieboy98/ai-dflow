@@ -48,6 +48,7 @@ export async function getDeliveryProgress(previousTaskId: string | null) {
         'taskId', t.id, 'stage', t.stage, 'readiness', r.readiness,
         'hasPullRequest', t.github_pr_number is not null, 'hasBuild', t.build_number is not null,
         'head', t.head_sha,
+        'qa', qa.status,
         'dispatchEvent', dispatch.kind,
         'secondsSinceDispatch', extract(epoch from (now() - coalesce(dispatch.occurred_at, t.created_at)))
       )
@@ -57,6 +58,17 @@ export async function getDeliveryProgress(previousTaskId: string | null) {
         where task_id = t.id and kind in ${sql([...developerDispatchEvents])}
         order by occurred_at desc, id desc limit 1
       ) dispatch on true
+      left join lateral (
+        select case kind
+          when 'qa-smoke-started' then case when occurred_at > now() - interval '20 minutes' then 'running' else 'failed' end
+          when 'qa-smoke-passed' then 'smoke-passed'
+          when 'qa-smoke-failed' then 'failed'
+        end as status
+        from delivery.workflow_events
+        where task_id = t.id and head_sha = t.head_sha
+          and kind in ('qa-smoke-started', 'qa-smoke-passed', 'qa-smoke-failed')
+        order by id desc limit 1
+      ) qa on true
       where t.active_slot = 1 or (t.id = ${previousTaskId}::uuid and t.stage = 'Released')
       order by t.active_slot nulls last
       limit 1

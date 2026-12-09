@@ -74,9 +74,15 @@ Successful Developer publication starts Code Reviewer for the exact PR commit. T
 
 Pull requests targeting `main` also get a review when opened, reopened, marked ready, or updated. Same-repository branches in the reserved `agent/<task-id>` namespace use the Developer handoff. Other pull requests use their title, description, and changed files from GitHub. The workflow checks out the trusted base and treats the submitted patch as data, including for forks. It rechecks the PR head before publishing. Incomplete or oversized diffs require manual review.
 
-The hosted sequence is Code review → QA → Merge. PR reviews currently post a verdict as a GitHub review comment. Official approval, hosted QA, and merge automation are separate integration work.
+The hosted sequence is Code review → QA → Merge. PR reviews currently post a verdict as a GitHub review comment. Official approval and merge automation remain separate integration work.
 
 **Retry code review** appears if the reviewer has not claimed the commit after 60 seconds, if a queued or failed attempt has aged 60 seconds, or if a running claim expires after 15 minutes. The database reserves the retry for the current task and commit and accepts only one live review claim. Completed reviews stay attached to their commit. A new published fix starts a fresh review.
+
+## Run hosted QA
+
+Apply [QA worker SQL](../supabase/setup/qa_worker.sql) after the Code Reviewer SQL. A clean review of a task-linked PR starts QA for that commit. The smoke job runs the embedded Pocket Courier browser test on desktop and mobile without database or model credentials. The dashboard records the attempt and links to its workflow and Playwright evidence.
+
+The smoke test checks movement, parcel delivery, level unlock, and progress persistence. A pass leaves task-specific acceptance testing pending. To smoke-test an already-reviewed task or retry a failed run, open **Actions → QA smoke tests → Run workflow** on `main` and provide the task ID and reviewed commit SHA.
 
 ## Enforce the patch boundary
 
