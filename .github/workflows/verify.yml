@@ -22,12 +22,11 @@ jobs:
           package-manager-cache: false
       - run: npm install --global pnpm@10.34.9
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm test:e2e
-      - run: pnpm demo:undo
+      - uses: ./.github/actions/qa-verify
+        with:
+          browser: ${{ github.event_name == 'push' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
+        if: always() && github.event_name == 'push'
         with:
           name: playwright-evidence
           path: |

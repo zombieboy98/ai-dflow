@@ -93,10 +93,9 @@ test("opens sample history and exposes the blocked approval", async ({
 test("logs a Taskboard response failure and recovers when retried", async ({
   page,
 }) => {
-  let attempts = 0;
+  let failTaskboard = true;
   await page.route("**/api/tasks", (route) => {
-    attempts++;
-    return attempts === 1
+    return failTaskboard
       ? route.fulfill({
           status: 503,
           json: {
@@ -129,6 +128,7 @@ test("logs a Taskboard response failure and recovers when retried", async ({
   const retry = board.getByRole("button", { name: "Retry loading tasks" });
   await expect(retry).toBeVisible();
   assert.match((await warning).text(), /taskboard-test-request/);
+  failTaskboard = false;
   await retry.click();
   await expect(
     board.getByRole("button", { name: "Make the courier pink" }),

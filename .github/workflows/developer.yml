@@ -71,8 +71,9 @@ jobs:
       - run: npm install --global pnpm@10.34.9
       - run: pnpm install --frozen-lockfile
       - run: node scripts/developer-worker.ts validate
-      - name: Check formatting, lint, types, tests, and production builds
-        run: pnpm check
+      - uses: ./.github/actions/qa-verify
+        with:
+          browser: "true"
 
   publish:
     if: always() && needs.prepare.result == 'success'
