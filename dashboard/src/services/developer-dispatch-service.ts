@@ -28,7 +28,7 @@ export function reserveDeveloperDispatch(
         extract(epoch FROM clock_timestamp() - e.occurred_at)::float8 AS elapsed_seconds
       FROM delivery.workflow_events e WHERE e.task_id = ${taskId}::uuid
         AND e.kind IN ${transaction([...developerDispatchEvents])}
-      ORDER BY e.id DESC LIMIT 1`;
+      ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1`;
       const eligible =
         mode === "initial"
           ? !last
@@ -40,8 +40,8 @@ export function reserveDeveloperDispatch(
 
       return transaction<
         { value: string }[]
-      >`INSERT INTO delivery.workflow_events (task_id, kind, actor, summary)
-      VALUES (${taskId}::uuid, 'developer-dispatch-queued', 'workflow', 'The Developer workflow dispatch was requested.')
+      >`INSERT INTO delivery.workflow_events (task_id, kind, actor, summary, occurred_at)
+      VALUES (${taskId}::uuid, 'developer-dispatch-queued', 'workflow', 'The Developer workflow dispatch was requested.', clock_timestamp())
       RETURNING id::text AS value`;
     }),
   );
@@ -51,6 +51,7 @@ export function recordDeveloperDispatch(
   taskId: string,
   reservation: string,
   sent: boolean,
+  runUrl: string | null = null,
 ) {
   const kind = sent ? "developer-dispatched" : "developer-dispatch-failed";
   const summary = sent
@@ -59,19 +60,23 @@ export function recordDeveloperDispatch(
   return queryValue((sql) =>
     sql.begin(async (transaction) => {
       const [task] = await transaction<{ id: string }[]>`SELECT id
-        FROM delivery.tasks WHERE id = ${taskId}::uuid AND active_slot = 1 AND stage = 'Todo'
+        FROM delivery.tasks WHERE id = ${taskId}::uuid AND (${sent} OR (active_slot = 1 AND stage = 'Todo'))
         FOR UPDATE`;
       if (!task) return [{ value: false }];
 
       return transaction<{ value: boolean }[]>`
         WITH event AS (
-          INSERT INTO delivery.workflow_events (task_id, kind, actor, summary, source_event_key)
-          SELECT ${task.id}::uuid, ${kind}, 'workflow', ${summary}, 'developer-dispatch:' || ${reservation}::text
-          WHERE ${reservation}::bigint = (
+          INSERT INTO delivery.workflow_events (task_id, kind, actor, summary, source_event_key, evidence_url, occurred_at)
+          SELECT queued.task_id, ${kind}, 'workflow', ${summary}, 'developer-dispatch:' || queued.id,
+            ${runUrl}, CASE WHEN ${sent} THEN queued.occurred_at ELSE clock_timestamp() END
+          FROM delivery.workflow_events queued
+          WHERE queued.task_id = ${task.id}::uuid AND queued.id = ${reservation}::bigint
+            AND queued.kind = 'developer-dispatch-queued'
+            AND (${sent} OR queued.id = (
             SELECT e.id FROM delivery.workflow_events e WHERE e.task_id = ${task.id}::uuid
               AND e.kind IN ${transaction([...developerDispatchEvents])}
-            ORDER BY e.id DESC LIMIT 1
-          )
+            ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1
+          ))
           ON CONFLICT (task_id, source_event_key) DO NOTHING
           RETURNING id
         )

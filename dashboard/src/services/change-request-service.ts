@@ -55,7 +55,7 @@ export async function getDeliveryProgress(previousTaskId: string | null) {
       left join lateral (
         select kind, occurred_at from delivery.workflow_events
         where task_id = t.id and kind in ${sql([...developerDispatchEvents])}
-        order by id desc limit 1
+        order by occurred_at desc, id desc limit 1
       ) dispatch on true
       where t.active_slot = 1 or (t.id = ${previousTaskId}::uuid and t.stage = 'Released')
       order by t.active_slot nulls last

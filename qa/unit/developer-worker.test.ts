@@ -148,7 +148,7 @@ void test("dashboard dispatch uses an Actions-only token and targets the saved t
     publicKeyEncoding: { format: "pem", type: "spki" },
   });
   const paths: string[] = [];
-  await requestDeveloperWorkflow(
+  const runUrl = await requestDeveloperWorkflow(
     "example/game",
     taskId,
     { appId: "12", installationId: "34", privateKey },
@@ -171,13 +171,14 @@ void test("dashboard dispatch uses an Actions-only token and targets the saved t
         "Bearer dispatch-token",
       );
       assert.deepEqual(payload, { ref: "main", inputs: { task_id: taskId } });
-      return Promise.resolve(new Response(null, { status: 204 }));
+      return Promise.resolve(Response.json({ workflow_run_id: 42 }));
     },
   );
   assert.deepEqual(paths, [
     "/app/installations/34/access_tokens",
     "/repos/example/game/actions/workflows/developer.yml/dispatches",
   ]);
+  assert.equal(runUrl, "https://github.com/example/game/actions/runs/42");
 });
 
 void test("dispatch distinguishes a truncated PEM from a missing GitHub installation", async () => {
@@ -251,6 +252,26 @@ void test("task history measures intake and each recorded attempt without counti
       ["02", "analyst", time("01"), time("02"), undefined],
     ],
   );
+});
+
+void test("task history links Developer dispatch and pickup to the exact workflow run", () => {
+  const run = "https://github.com/example/game/actions/runs/42";
+  const at = "2026-12-08T09:00:00Z";
+  const history = taskHistory(
+    ["development-started", "developer-dispatched"].map((kind) => ({
+      id: kind,
+      kind,
+      actor: "workflow",
+      detail: kind,
+      at,
+      evidenceUrl: run,
+    })),
+    at,
+    "Doing",
+  );
+  for (const event of history) {
+    assert.deepEqual(event.evidence, { label: "View workflow run", url: run });
+  }
 });
 
 void test("review publishing uses a commit-specific comment and reuses its verification link after retry", async () => {

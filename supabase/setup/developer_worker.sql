@@ -21,6 +21,7 @@ declare
   task delivery.tasks%rowtype;
   saved private.developer_runs%rowtype;
 begin
+  if p_run is null or p_run !~ '^[0-9]+$' then return false; end if;
   select * into task from delivery.tasks where id = p_task and active_slot = 1 for update;
   if not found or not exists (
     select 1 from delivery.change_requests where task_id = p_task and readiness = 'ai-ready'
@@ -53,10 +54,11 @@ begin
       previous_stage = excluded.previous_stage, expected_head = excluded.expected_head,
       expires_at = excluded.expires_at;
   update delivery.tasks set stage = 'Doing', blocked_reason = null where id = p_task;
-  insert into delivery.workflow_events (task_id, kind, actor, summary)
+  insert into delivery.workflow_events (task_id, kind, actor, summary, evidence_url, occurred_at)
     values (p_task, 'development-started', 'workflow', case when p_review is null
       then 'The worker claimed the approved task.'
-      else 'The worker claimed an engineer review on the current commit.' end);
+      else 'The worker claimed an engineer review on the current commit.' end,
+      'https://github.com/' || task.github_repository || '/actions/runs/' || p_run, clock_timestamp());
   return true;
 end;
 $$;

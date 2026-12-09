@@ -1,4 +1,5 @@
 import { getGitHubRepository } from "../lib/github-repository.ts";
+import { asRecord } from "@ai-dflow/contracts/change-request";
 import {
   recordDeveloperDispatch,
   reserveDeveloperDispatch,
@@ -10,6 +11,7 @@ export async function dispatchDeveloperTask(
   mode: "initial" | "resume" = "initial",
 ) {
   let reservation: string | null = null;
+  let runUrl: string | null;
   try {
     const configured = getGitHubRepository();
     if (!configured) throw new Error("GitHub repository is missing");
@@ -18,7 +20,11 @@ export async function dispatchDeveloperTask(
       .toLowerCase();
     reservation = await reserveDeveloperDispatch(taskId, repository, mode);
     if (!reservation) return "not-eligible";
-    await requestDeveloperWorkflow(repository, taskId, dispatchCredentials());
+    runUrl = await requestDeveloperWorkflow(
+      repository,
+      taskId,
+      dispatchCredentials(),
+    );
   } catch (error) {
     console.error(
       "Developer workflow dispatch failed",
@@ -31,7 +37,7 @@ export async function dispatchDeveloperTask(
     return "dispatch-failed";
   }
 
-  await recordDeveloperDispatch(taskId, reservation, true).catch(() => {
+  await recordDeveloperDispatch(taskId, reservation, true, runUrl).catch(() => {
     console.error(
       "GitHub accepted the Developer workflow, but its dispatch event could not be saved",
     );
@@ -49,19 +55,25 @@ function dispatchCredentials() {
   return { appId, installationId, privateKey };
 }
 
-export function requestDeveloperWorkflow(
+export async function requestDeveloperWorkflow(
   repository: string,
   taskId: string,
   credentials: Parameters<typeof requestInstallationToken>[1],
   send: typeof fetch = fetch,
 ) {
-  return dispatchWorkflow(
+  const response = await dispatchWorkflow(
     repository,
     "developer.yml",
     { task_id: taskId },
     credentials,
     send,
   );
+  if (response.status !== 200) return null;
+  const body: unknown = await response.json().catch(() => null);
+  const runId = asRecord(body)?.["workflow_run_id"];
+  return typeof runId === "number" && Number.isSafeInteger(runId) && runId > 0
+    ? `https://github.com/${repository}/actions/runs/${runId}`
+    : null;
 }
 
 export function requestCodeReviewWorkflow(
@@ -90,7 +102,7 @@ async function dispatchWorkflow(
     { actions: "write" },
     send,
   );
-  await githubRequest(
+  return githubRequest(
     `repos/${repository}/actions/workflows/${workflow}/dispatches`,
     token,
     { ref: "main", inputs },
