@@ -39,20 +39,12 @@ export async function requiredChecks(
   repository: string,
   head: string,
   testMerge: string | null,
+  policyHead: string | undefined,
 ) {
-  const result = await api(`repos/${repository}/commits/${head}/status`);
-  const statuses = record(result)["statuses"];
-  const scope =
-    Array.isArray(statuses) &&
-    statuses
-      .map(asRecord)
-      .find((status) => status?.["context"] === "policy/change-scope");
-  if (
-    !scope ||
-    scope["state"] !== "success" ||
-    asRecord(scope["creator"])?.["login"] !== "github-actions[bot]"
-  )
-    throw new Error("The required change scope check has not passed");
+  if (policyHead !== head)
+    throw new Error(
+      "The required change scope check has not passed for this commit",
+    );
 
   const checkRuns = async (commit: string) => {
     const runs = record(

@@ -208,6 +208,7 @@ async function merge() {
       repository,
       head,
       pr.pull["merge_commit_sha"] ? sha(pr.pull["merge_commit_sha"]) : null,
+      process.env["RELEASE_POLICY_HEAD"],
     );
     const current = await pullForRelease(
       read,

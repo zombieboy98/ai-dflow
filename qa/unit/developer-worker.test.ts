@@ -135,11 +135,6 @@ void test("merge recognizes only QA's official approval on the acceptance-tested
 void test("release requires trusted scope and verification checks for the current PR", async () => {
   const testMerge = "b".repeat(40);
   const repository = "example/game";
-  const scope = {
-    context: "policy/change-scope",
-    state: "success",
-    creator: { login: "github-actions[bot]" },
-  };
   const check = {
     head_sha: testMerge,
     name: "lint, types, tests and builds",
@@ -147,28 +142,23 @@ void test("release requires trusted scope and verification checks for the curren
     status: "completed",
     app: { slug: "github-actions" },
   };
-  const api = (status: object, run: object) => (endpoint: string) =>
-    Promise.resolve(
-      endpoint.includes("/status")
-        ? { statuses: [status] }
-        : { check_runs: [run] },
-    );
-  await requiredChecks(api(scope, check), repository, head, testMerge);
+  const api = (run: object) => () => Promise.resolve({ check_runs: [run] });
+  await requiredChecks(api(check), repository, head, testMerge, head);
   await assert.rejects(
-    requiredChecks(
-      api({ ...scope, creator: { login: "other" } }, check),
-      repository,
-      head,
-      testMerge,
-    ),
+    requiredChecks(api(check), repository, head, testMerge, undefined),
+    /scope check/,
+  );
+  await assert.rejects(
+    requiredChecks(api(check), repository, head, testMerge, testMerge),
     /scope check/,
   );
   await assert.rejects(
     requiredChecks(
-      api(scope, { ...check, head_sha: "c".repeat(40) }),
+      api({ ...check, head_sha: "c".repeat(40) }),
       repository,
       head,
       testMerge,
+      head,
     ),
     /Verify check/,
   );

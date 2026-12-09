@@ -78,6 +78,7 @@ jobs:
       - id: merge
         run: node scripts/release-worker.ts merge
         env:
+          RELEASE_POLICY_HEAD: ${{ steps.policy.outcome == 'success' && inputs.head || '' }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GH_TOKEN: ${{ github.token }}
           DEV_DISPATCH_APP_ID: ${{ vars.DEV_DISPATCH_APP_ID }}
