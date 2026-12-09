@@ -12,6 +12,7 @@ import {
 import type { TaskDetails } from "../services/task-board-service";
 import type { TaskHistoryEvent } from "../lib/task-history";
 import { ActorBadge, ActorIcon } from "./actor-badge";
+import { ExternalLink } from "./external-link";
 
 type TaskId = TaskDetails["id"];
 type OpenTask = (id: TaskId) => void;
@@ -82,9 +83,12 @@ function TaskTimeline({
             </div>
             <p>{event.detail}</p>
             {event.evidence ? (
-              <a className="history-evidence" href={event.evidence.url}>
+              <ExternalLink
+                className="history-evidence"
+                href={event.evidence.url}
+              >
                 {event.evidence.label}
-              </a>
+              </ExternalLink>
             ) : null}
             <div className="history-event-time">
               <time dateTime={event.startedAt}>
@@ -201,12 +205,14 @@ export function TaskDetailsProvider({
             </p>
             {task.issueUrl ? (
               <p>
-                <a href={task.issueUrl}>GitHub issue</a>
+                <ExternalLink href={task.issueUrl}>GitHub issue</ExternalLink>
               </p>
             ) : null}
             {task.pullRequestUrl ? (
               <p>
-                <a href={task.pullRequestUrl}>Pull request</a>
+                <ExternalLink href={task.pullRequestUrl}>
+                  Pull request
+                </ExternalLink>
               </p>
             ) : null}
             <h3>Acceptance criteria</h3>

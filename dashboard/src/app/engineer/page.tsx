@@ -9,6 +9,7 @@ import {
   hasActiveTask,
 } from "../../services/change-request-service";
 import { isEngineer } from "../../lib/engineer-session";
+import { ExternalLink } from "../external-link";
 import { EngineerForm } from "./action-form";
 import {
   approveEngineerChange,
@@ -135,11 +136,11 @@ function RequestApproval({
         ))}
       </ul>
       {request.issue !== null ? (
-        <a
+        <ExternalLink
           href={`https://github.com/${request.repository}/issues/${request.issue}`}
         >
           GitHub issue #{request.issue}
-        </a>
+        </ExternalLink>
       ) : null}
       {status === "needs-engineer-approval" ? (
         <EngineerForm

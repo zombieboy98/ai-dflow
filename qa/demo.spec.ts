@@ -580,10 +580,18 @@ test("retries a stalled code review and opens verification links in its history"
   ).toBeVisible({ timeout: 7000 });
   await flow.getByRole("button", { name: /Code review.*Approved/ }).click();
   const dialog = page.getByRole("dialog", { name: "Change the delivery dot" });
-  await expect(
-    dialog.getByRole("link", { name: "View code review" }),
-  ).toHaveAttribute("href", pull + "#pullrequestreview-80");
-  await expect(
-    dialog.getByRole("link", { name: "View pull request" }),
-  ).toHaveAttribute("href", pull);
+  const reviewEvidence = dialog.getByRole("link", { name: "View code review" });
+  await expect(reviewEvidence).toHaveAttribute(
+    "href",
+    pull + "#pullrequestreview-80",
+  );
+  await expect(reviewEvidence).toHaveAttribute("target", "_blank");
+  const pullEvidence = dialog.getByRole("link", { name: "View pull request" });
+  await expect(pullEvidence).toHaveAttribute("href", pull);
+  await expect(pullEvidence).toHaveAttribute("target", "_blank");
+  await page.context().route(pull, (route) => route.fulfill({ body: "PR" }));
+  const popup = page.waitForEvent("popup");
+  await dialog.getByRole("link", { name: "Pull request", exact: true }).click();
+  await expect(await popup).toHaveURL(pull);
+  await expect(dialog).toBeVisible();
 });
